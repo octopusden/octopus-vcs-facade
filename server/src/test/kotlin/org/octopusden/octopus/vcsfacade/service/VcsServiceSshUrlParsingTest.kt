@@ -116,6 +116,18 @@ class VcsServiceSshUrlParsingTest {
             repository: String,
         ): RepositoryState = TODO()
 
+        override fun createRepository(
+            group: String,
+            repository: String,
+            description: String,
+            defaultBranch: String,
+        ): Unit = TODO()
+
+        override fun getCloneUrl(
+            group: String,
+            repository: String,
+        ): String? = TODO()
+
         override fun findRepository(
             group: String,
             repository: String,

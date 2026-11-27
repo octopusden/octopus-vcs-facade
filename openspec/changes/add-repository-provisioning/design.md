@@ -136,8 +136,8 @@ Read the state first, then:
   any OS, and blobs stay off the heap. An in-memory repository would hold a whole inflated zip,
   up to the zip-bomb limit (D6), in memory per running create. The directory is deleted in every
   outcome.
-- Pushed as `refs/heads/<branch>` over HTTPS to the clone URL the provider reports, with the
-  provisioning credential:
+- Pushed as `refs/heads/<branch>` to the HTTP clone URL the provider reports, as reported (HTTPS
+  in production; the scheme is not enforced), with the provisioning credential:
   - username and password: basic auth on both providers;
   - token on Gitea: basic auth, the token as the password;
   - token on Bitbucket: `Authorization: Bearer <token>`.
