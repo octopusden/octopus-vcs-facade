@@ -21,6 +21,8 @@ import java.net.http.HttpResponse
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         "vcs-facade.provisioning.enabled=true",
+        "vcs-facade.provisioning.commit-author.name=Provisioner",
+        "vcs-facade.provisioning.commit-author.email=provisioner@example.org",
         "vcs-facade.provisioning.max-content-size=1KB",
         "auth-server.url=http://localhost:0",
         "auth-server.realm=test",

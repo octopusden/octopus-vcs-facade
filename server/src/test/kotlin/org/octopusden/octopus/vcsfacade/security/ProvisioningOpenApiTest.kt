@@ -27,6 +27,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
         "auth-server.url=http://localhost:0",
         "auth-server.realm=test",
         "octopus-security.roles.ROLE_PROVISIONER=CREATE_REPOSITORIES",
+        "vcs-facade.provisioning.commit-author.name=Provisioner",
+        "vcs-facade.provisioning.commit-author.email=provisioner@example.org",
     ],
 )
 @ContextConfiguration(classes = [ExistingEndpointsTest.WebTestConfig::class, ProvisioningOpenApiTest.OpenApiConfig::class])
