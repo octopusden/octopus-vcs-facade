@@ -10,11 +10,22 @@ object ProvisioningMarker {
     const val TRAILER_KEY = "Provisioning-Marker"
 
     private const val COMMENT_PREFIX = "#"
+    private const val DEFAULT_COMMIT_MESSAGE = "Initial content"
 
     private val trailerLine = Regex("([A-Za-z0-9][A-Za-z0-9-]*)[ \\t]*:([^\n]*)")
 
     // Prefixes of the trailer lines Git generates itself, matched case-sensitively like Git does
     private val GIT_GENERATED_PREFIXES = listOf("Signed-off-by: ", "(cherry picked from commit ")
+
+    /**
+     * The message of the root commit: [message] (or a default when null or blank), a blank line, then the
+     * trailer. The trailer is always the last paragraph, so [parse] finds this marker even when [message] ends
+     * in a trailer of its own.
+     */
+    fun commitMessage(
+        message: String?,
+        marker: String,
+    ): String = "${message?.trimEnd()?.takeIf { it.isNotBlank() } ?: DEFAULT_COMMIT_MESSAGE}\n\n$TRAILER_KEY: $marker"
 
     /**
      * The value of the marker trailer, or `null` when there is none.

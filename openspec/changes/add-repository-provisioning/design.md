@@ -174,6 +174,7 @@ Before anything is written, and before the repository is created:
   does not exist stays allowed while it is inside the root;
 - no two entries have the same path; a directory entry carries no data, follows the same path
   rules, and may be named once (a directory only implied by files below it is fine);
+- the zip holds at least one file; a create without files sends no `content`;
 - the upload is at most `vcs-facade.provisioning.max-content-size` (default 50 MB); Spring's
   multipart limits are set to match, and a larger upload answers `413`. Tomcat's `maxSwallowSize` is set to twice
   the request limit (at least its 2 MB default), so a rejection sent before the body is read still reaches a client

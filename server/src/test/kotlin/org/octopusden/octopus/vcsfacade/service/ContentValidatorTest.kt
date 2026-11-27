@@ -430,7 +430,20 @@ class ContentValidatorTest {
     fun `a directory entry before or after the files below it is fine, and it is no entry itself`() {
         assertEquals(listOf("a/x"), validator.validate(TestZips.zip { file("a/x").directory("a/") }).entries.map { it.path })
         assertEquals(listOf("a/x"), validator.validate(TestZips.zip { directory("a/").file("a/x") }).entries.map { it.path })
-        assertEquals(emptyList<ZipContentEntry>(), validator.validate(TestZips.zip { directory("./") }).entries)
+    }
+
+    @Test
+    fun `a zip that holds no files is rejected`() {
+        listOf(
+            TestZips.zip { },
+            TestZips.zip { directory("src/").directory("docs/") },
+            TestZips.zip { directory("./") },
+        ).forEach { assertEquals("The zip holds no files", rejected(it).message) }
+    }
+
+    @Test
+    fun `a directory entry plus one file passes`() {
+        assertEquals(listOf("src/a.txt"), validator.validate(TestZips.zip { directory("src/").file("src/a.txt") }).entries.map { it.path })
     }
 
     @Test
