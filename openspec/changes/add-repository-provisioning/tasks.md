@@ -127,9 +127,9 @@ The change is archived after the third pull request is merged.
 
 ## 14. Settings and contract
 
-- [ ] 14.1 Add JGit; `vcs-facade.provisioning.commit-author.name`/`email`, required when
+- [x] 14.1 Add JGit; `vcs-facade.provisioning.commit-author.name`/`email`, required when
       provisioning is enabled.
-- [ ] 14.2 DTO `CreateRepositoryResult`; error codes `REPOSITORY_EXISTS`, `REPOSITORY_CONFLICT`
+- [x] 14.2 DTO `CreateRepositoryResult`; error codes `REPOSITORY_EXISTS`, `REPOSITORY_CONFLICT`
       and `REPOSITORY_EMPTY` with their exceptions; `ErrorResponse.repositoryState`.
 
 ## 15. Create

@@ -45,6 +45,8 @@ import org.octopusden.octopus.infrastructure.gitea.client.exception.NotFoundExce
 @WebMvcTest(
     properties = [
         "vcs-facade.provisioning.enabled=true",
+        "vcs-facade.provisioning.commit-author.name=Provisioner",
+        "vcs-facade.provisioning.commit-author.email=provisioner@example.org",
         "auth-server.url=http://localhost:0",
         "auth-server.realm=test",
         "octopus-security.roles.ROLE_PROVISIONER=CREATE_REPOSITORIES",

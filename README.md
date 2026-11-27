@@ -44,6 +44,9 @@ vcs-facade:
   provisioning:
     enabled: true
     max-content-size: 50MB   # the default
+    commit-author:           # required when enabled: the author of the commits the create writes
+      name: Provisioner
+      email: provisioner@example.org
   vcs:
     services:
       - id: bitbucket
@@ -61,6 +64,9 @@ octopus-security:
     ROLE_PROVISIONER:
       - CREATE_REPOSITORIES
 ```
+
+`commit-author.name` and `commit-author.email` must both be set (not blank) when provisioning is enabled, or the service
+fails to start.
 
 `max-content-size` caps the zip upload of the create: a larger upload answers `413`. Uploads are limited this way,
 and parsed when the handler reads them, only while provisioning is enabled; otherwise Spring's own
