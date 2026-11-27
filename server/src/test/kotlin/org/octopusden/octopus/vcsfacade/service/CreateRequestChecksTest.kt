@@ -50,7 +50,16 @@ class CreateRequestChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["main", "develop", "feature/new-thing", "release-1.2", "v1.0"])
+    @ValueSource(
+        strings = ["a..b", "a b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "/a", "a/", "a.lock", "a/.b", "a@{b", "a."],
+    )
+    fun `an invalid branch name is rejected without repeating it`(branch: String) {
+        val exception = assertThrows(InvalidRequestException::class.java) { CreateRequestChecks.validate("m1", branch) }
+        assertFalse(exception.message.orEmpty().contains(branch), "the message repeats the branch")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["main", "develop", "release/1.0", "feature/a-b_c.1", "feature/new-thing", "release-1.2", "v1.0"])
     fun `valid branches pass`(branch: String) {
         assertEquals("m1" to branch, CreateRequestChecks.validate("m1", branch))
     }
