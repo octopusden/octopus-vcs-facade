@@ -51,7 +51,7 @@ import org.springframework.web.multipart.MultipartFile
     ApiResponse(
         responseCode = "400",
         description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it; on the create also a bad " +
-            "marker or a missing branch. INVALID_CONTENT: on the create, the zip breaks a content rule",
+            "marker or a missing or invalid branch. INVALID_CONTENT: on the create, the zip breaks a content rule",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),
     ApiResponse(
@@ -117,7 +117,8 @@ class ProvisioningController(
     @Operation(
         summary = "Create a repository, optionally with its first content",
         description = "Takes the repository SSH URL as a query parameter and the marker, default branch, optional commit message " +
-            "and optional zip `content` as multipart parts. A blank, multi-line, padded or over-long marker, or a missing branch, " +
+            "and optional zip `content` as multipart parts. A blank, multi-line, padded or over-long marker, " +
+            "or a missing or invalid branch, " +
             "answers 400 INVALID_REQUEST; a zip that fails the content rules answers 400 INVALID_CONTENT " +
             "naming the first offending entry. Requires the CREATE_REPOSITORIES permission. " +
             "Nothing is created yet: once the permission, allow-list, request and content checks pass, the call answers 501.",
@@ -151,7 +152,8 @@ class ProvisioningController(
         )
         @RequestParam("marker", required = false) marker: String?,
         @Parameter(
-            description = "Required, validated by the server (400 INVALID_REQUEST when missing): the default branch of the repository",
+            description = "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): the default " +
+                "branch of the repository, which must be a valid Git branch name",
         )
         @RequestParam("branch", required = false) branch: String?,
         @Parameter(description = "The message of the root commit")

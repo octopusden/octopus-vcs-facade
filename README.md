@@ -93,9 +93,8 @@ the allow-list are settled before the upload is read, so an oversized upload fro
 endpoint answers `403`, not `413`.
 
 The request rules: the `marker` is not blank, is a single line of printable characters (no control or line-separator
-characters), has no leading or trailing whitespace and is at most
-255 characters, and the `branch` is given; otherwise `400 INVALID_REQUEST`. Without a `content` part there are no
-content checks.
+characters), has no leading or trailing whitespace and is at most 255 characters, and the `branch` is given and is a
+valid Git branch name; otherwise `400 INVALID_REQUEST`. Without a `content` part there are no content checks.
 
 The content rules: `content` is a file part (a plain form field is rejected) and opens as a zip, no entry has a `.git`
 path segment at any depth (including what Git treats as `.git` on NTFS and HFS+, such as `.git.`, `git~1` or
@@ -109,7 +108,7 @@ Errors:
 
 | Status | Cause                                                                                                                       |
 |--------|-----------------------------------------------------------------------------------------------------------------------------|
-| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker` or a missing `branch`. |
+| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker` or a missing or invalid `branch`. |
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |

@@ -156,6 +156,18 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
         verifyNoInteractions(client)
     }
 
+    @Test
+    fun `create with an invalid branch name answers 400 INVALID_REQUEST and calls no VCS`() {
+        val client = serveAllowedGroup()
+        listOf("a..b", "a b", "a~b", "/a", "a.lock").forEach {
+            create(provisioner, ALLOWED_URL, branch = it)
+                .andExpect(status().isBadRequest)
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+        }
+        verifyNoInteractions(client)
+    }
+
     private fun createWithZip(
         zip: ByteArray,
         sshUrl: String = ALLOWED_URL,
