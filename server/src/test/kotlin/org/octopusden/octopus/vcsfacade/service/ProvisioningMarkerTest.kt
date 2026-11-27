@@ -136,4 +136,52 @@ class ProvisioningMarkerTest {
     fun `a continuation line after prose counts as prose`() {
         assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\n  more prose\nProvisioning-Marker: m1"))
     }
+
+    @Test
+    fun `the commit message is the message, a blank line and the trailer`() {
+        assertEquals("Seed\n\nProvisioning-Marker: m-1", ProvisioningMarker.commitMessage("Seed", "m-1"))
+        assertEquals("Seed\n\nProvisioning-Marker: m-1", ProvisioningMarker.commitMessage("Seed\n\n  \n", "m-1"))
+    }
+
+    @Test
+    fun `a null or blank message gets the default`() {
+        val expected = "Initial content\n\nProvisioning-Marker: m-1"
+        assertEquals(expected, ProvisioningMarker.commitMessage(null, "m-1"))
+        assertEquals(expected, ProvisioningMarker.commitMessage("", "m-1"))
+        assertEquals(expected, ProvisioningMarker.commitMessage(" \r\n\t\n", "m-1"))
+    }
+
+    @Test
+    fun `the marker round-trips whatever the message is`() {
+        listOf(
+            null,
+            "",
+            "   ",
+            "Seed",
+            "Seed\n\nProvisioning-Marker: other",
+            "Seed\n\nProvisioning-Marker: other\n\n",
+            "Seed\r\n\r\nProvisioning-Marker: other\r\n",
+            "Seed\r\n\r\nSigned-off-by: A\r\n",
+            "Seed\rProvisioning-Marker: other",
+            "Provisioning-Marker: other",
+        ).forEach { message ->
+            assertEquals("m-1", ProvisioningMarker.parse(ProvisioningMarker.commitMessage(message, "m-1")), "message: $message")
+        }
+    }
+
+    @Test
+    fun `any valid marker round-trips through the trailer block parser`() {
+        val messages = listOf(
+            null,
+            "Seed",
+            "Seed\r\n\r\nSigned-off-by: A <a@example.com>\r\n",
+            "Seed\n\nBody\n\nProvisioning-Marker: other",
+        )
+        listOf("a:b", "key: value", "m-1 with spaces", "é日本", "x".repeat(255)).forEach { marker ->
+            messages.forEach { message ->
+                val parsed = ProvisioningMarker.parse(ProvisioningMarker.commitMessage(message, marker))
+                assertEquals(marker, parsed, "marker: $marker, message: $message")
+            }
+        }
+    }
 }
