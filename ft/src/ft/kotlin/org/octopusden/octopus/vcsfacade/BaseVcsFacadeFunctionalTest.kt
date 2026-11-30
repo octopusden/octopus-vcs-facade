@@ -12,7 +12,6 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.SearchIssuesInRangesRe
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
 import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
-import org.octopusden.octopus.vcsfacade.client.common.exception.VcsFacadeException
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
 import java.io.ByteArrayOutputStream
@@ -190,7 +189,7 @@ abstract class BaseVcsFacadeFunctionalTest(
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="repository provisioning create checks">
-    // The create answers 501 until it is implemented; every rejection below must leave the repository missing.
+    // Every rejection below must leave the repository missing.
 
     @Test
     fun createWithoutBranchTest() {
@@ -239,20 +238,6 @@ abstract class BaseVcsFacadeFunctionalTest(
         Assertions.assertThrows(
             InvalidContentException::class.java,
         ) { provisioningClient.createRepository(sshUrl, "m-1", "main", null, tooLarge) }
-        assertNothingCreated(name)
-    }
-
-    @Test
-    fun createWithValidRequestIsNotImplementedTest() {
-        val name = "create-valid"
-        val sshUrl = testService.sshUrl(GROUP, name)
-        val zip = zipOf("run.sh" to EXECUTABLE, "src/a.txt" to REGULAR)
-        val response = httpCreate(sshUrl, ProvisioningTestAuth.withPermission(), mapOf("marker" to "m-1", "branch" to "main"), zip)
-        Assertions.assertEquals(501, response.statusCode(), response.body())
-        val exception = Assertions.assertThrows(VcsFacadeException::class.java) {
-            provisioningClient.createRepository(sshUrl, "m-1", "main", "first", zip)
-        }
-        Assertions.assertEquals(VcsFacadeException::class.java, exception.javaClass)
         assertNothingCreated(name)
     }
 

@@ -1,19 +1,32 @@
 package org.octopusden.octopus.vcsfacade.security
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.octopusden.octopus.infrastructure.gitea.client.GiteaClient
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaOrganization
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaRepository
+import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
 import org.octopusden.octopus.vcsfacade.client.common.dto.Repository
+import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
+import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryEmptyException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
 import org.octopusden.octopus.vcsfacade.config.VcsProperties.Service.Provisioning
 import org.octopusden.octopus.vcsfacade.dto.VcsServiceType
+import org.octopusden.octopus.vcsfacade.service.CreateRequest
+import org.octopusden.octopus.vcsfacade.service.ProvisioningProvider
+import org.octopusden.octopus.vcsfacade.service.RepositoryCreator
 import org.octopusden.octopus.vcsfacade.service.TestZips
 import org.octopusden.octopus.vcsfacade.service.impl.GiteaService
 import org.octopusden.octopus.vcsfacade.service.serviceProperties
@@ -58,10 +71,14 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     @Autowired
     private lateinit var mockMvc: MockMvc
 
+    @MockBean
+    private lateinit var creator: RepositoryCreator
+
     private val provisioningPaths = listOf("/rest/api/2/groups", "/rest/api/2/repository/state")
 
     private val provisioner = jwt().authorities(SimpleGrantedAuthority("ROLE_PROVISIONER"))
     private val stranger = jwt().authorities(SimpleGrantedAuthority("ROLE_SOMETHING_ELSE"))
+    private val presentState = RepositoryState(RepositoryStatus.PRESENT, "m-1", "main", hasCommits = true, rootCommitMarker = "m-1")
 
     private fun call(
         path: String,
@@ -119,29 +136,143 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
         verifyNoInteractions(client)
+        verifyNoInteractions(creator)
     }
 
-    @Test
-    fun `create for an allowed group answers 501 with a JSON body and calls no VCS`() {
-        val client = serveAllowedGroup()
-        create(provisioner, ALLOWED_URL)
-            .andExpect(status().isNotImplemented)
-            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-            .andExpect(jsonPath("$.errorCode").value("OTHER"))
-        verifyNoInteractions(client)
+    private fun stubCreator(result: CreateRepositoryResult) {
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenReturn(result)
     }
 
+    private fun createWithoutContent() =
+        mockMvc.perform(
+            multipart("/rest/api/2/repository")
+                .queryParam("sshUrl", ALLOWED_URL)
+                .param("marker", "m-1")
+                .param("branch", "main")
+                .accept(MediaType.APPLICATION_JSON)
+                .with(provisioner),
+        )
+
     @Test
-    fun `create without any content part still answers 501`() {
+    fun `create answers 201 with the result when the repository was created`() {
         serveAllowedGroup()
+        stubCreator(CreateRepositoryResult(true, presentState))
+        createWithZip(TestZips.zip { file("a.txt") })
+            .andExpect(status().isCreated)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.created").value(true))
+            .andExpect(jsonPath("$.state.status").value("PRESENT"))
+            .andExpect(jsonPath("$.state.marker").value("m-1"))
+            .andExpect(jsonPath("$.state.defaultBranch").value("main"))
+            .andExpect(jsonPath("$.state.hasCommits").value(true))
+    }
+
+    @Test
+    fun `create answers 200 with the result when the repository was already provisioned`() {
+        serveAllowedGroup()
+        stubCreator(CreateRepositoryResult(false, presentState))
+        createWithZip(TestZips.zip { file("a.txt") })
+            .andExpect(status().isOk)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.created").value(false))
+            .andExpect(jsonPath("$.state.marker").value("m-1"))
+    }
+
+    @Test
+    fun `create answers 409 REPOSITORY_EXISTS with the repository state`() {
+        serveAllowedGroup()
+        val state = RepositoryState(RepositoryStatus.PRESENT, "other", "main")
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryExistsException("exists", state))
+        createWithZip(TestZips.zip { file("a.txt") })
+            .andExpect(status().isConflict)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("REPOSITORY_EXISTS"))
+            .andExpect(jsonPath("$.errorMessage").value("exists"))
+            .andExpect(jsonPath("$.repositoryState.status").value("PRESENT"))
+            .andExpect(jsonPath("$.repositoryState.marker").value("other"))
+            .andExpect(jsonPath("$.repositoryState.defaultBranch").value("main"))
+    }
+
+    @Test
+    fun `create answers 409 REPOSITORY_CONFLICT with the repository state`() {
+        serveAllowedGroup()
+        val state = RepositoryState(RepositoryStatus.PRESENT, "m-1", "develop", hasCommits = true)
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryConflictException("conflict", state))
+        createWithZip(TestZips.zip { file("a.txt") })
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.errorCode").value("REPOSITORY_CONFLICT"))
+            .andExpect(jsonPath("$.repositoryState.marker").value("m-1"))
+            .andExpect(jsonPath("$.repositoryState.defaultBranch").value("develop"))
+            .andExpect(jsonPath("$.repositoryState.hasCommits").value(true))
+    }
+
+    @Test
+    fun `create answers 502 REPOSITORY_EMPTY when the content could not be pushed`() {
+        serveAllowedGroup()
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryEmptyException("push failed"))
+        createWithZip(TestZips.zip { file("a.txt") })
+            .andExpect(status().isBadGateway)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("REPOSITORY_EMPTY"))
+            .andExpect(jsonPath("$.repositoryState").doesNotExist())
+    }
+
+    @Test
+    fun `create hands the target, the checked request and the zip to the creator`() {
+        val client = serveAllowedGroup()
+        var provider: ProvisioningProvider? = null
+        var target: Pair<String, String>? = null
+        var request: CreateRequest? = null
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenAnswer {
+            provider = it.getArgument(0)
+            target = it.getArgument<String>(1) to it.getArgument<String>(2)
+            request = it.getArgument(3)
+            CreateRepositoryResult(true, presentState)
+        }
+        val zip = TestZips.zip { executable("run.sh").file("src/a.txt") }
         mockMvc
             .perform(
                 multipart("/rest/api/2/repository")
+                    .file(MockMultipartFile("content", "content.zip", "application/zip", zip))
                     .queryParam("sshUrl", ALLOWED_URL)
                     .param("marker", "m-1")
-                    .param("branch", "main")
+                    .param("branch", "develop")
+                    .param("commitMessage", "first")
+                    .accept(MediaType.APPLICATION_JSON)
                     .with(provisioner),
-            ).andExpect(status().isNotImplemented)
+            ).andExpect(status().isCreated)
+        assertEquals("team-a" to "repo", target)
+        val captured = request
+        assertNotNull(captured)
+        assertEquals("m-1", captured!!.marker)
+        assertEquals("develop", captured.branch)
+        assertEquals("first", captured.commitMessage)
+        assertEquals(
+            setOf("run.sh", "src/a.txt"),
+            captured.content!!
+                .entries
+                .map { it.path }
+                .toSet(),
+        )
+        // The provider wraps the service of the target: its read goes to that service's client.
+        `when`(client.getRepository("team-a", "repo")).thenThrow(GiteaNotFoundException("no such repository"))
+        provider!!.getRepositoryState("team-a", "repo")
+        verify(client).getRepository("team-a", "repo")
+    }
+
+    @Test
+    fun `create without any content part hands no content to the creator`() {
+        serveAllowedGroup()
+        var request: CreateRequest? = null
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenAnswer {
+            request = it.getArgument(3)
+            CreateRepositoryResult(true, presentState)
+        }
+        createWithoutContent().andExpect(status().isCreated)
+        assertEquals("m-1", request!!.marker)
+        assertEquals("main", request!!.branch)
+        assertNull(request!!.commitMessage)
+        assertNull(request!!.content)
     }
 
     @Test
@@ -154,6 +285,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
         }
         verifyNoInteractions(client)
+        verifyNoInteractions(creator)
     }
 
     @Test
@@ -166,6 +298,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
         }
         verifyNoInteractions(client)
+        verifyNoInteractions(creator)
     }
 
     private fun createWithZip(
@@ -194,6 +327,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.errorCode").value("INVALID_CONTENT"))
         verifyNoInteractions(client)
+        verifyNoInteractions(creator)
     }
 
     @Test
@@ -211,14 +345,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             ).andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.errorCode").value("INVALID_CONTENT"))
         verifyNoInteractions(client)
-    }
-
-    @Test
-    fun `create with a valid zip answers 501 and calls no VCS`() {
-        val client = serveAllowedGroup()
-        createWithZip(TestZips.zip { executable("run.sh").file("src/a.txt").symlink("link", "src/a.txt") })
-            .andExpect(status().isNotImplemented)
-        verifyNoInteractions(client)
+        verifyNoInteractions(creator)
     }
 
     @Test

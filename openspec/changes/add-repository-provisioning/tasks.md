@@ -140,7 +140,7 @@ The change is archived after the third pull request is merged.
       re-read and decide; push rejected → re-read → `200` with our trailer, `409` otherwise.
 - [x] 15.3 Failing test: push fails after create → `502 REPOSITORY_EMPTY`, repository left
       marked.
-- [ ] 15.4 `POST /rest/api/2/repository` replaces `501`, synchronous: read, check, create with
+- [x] 15.4 `POST /rest/api/2/repository` replaces `501`, synchronous: read, check, create with
       description and default branch (`defaultBranch` on Bitbucket, `default_branch` on Gitea),
       JGit commit with trailer and configured author, create-only push over HTTPS. No force, no
       delete anywhere.

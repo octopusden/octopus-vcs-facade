@@ -12,19 +12,24 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.security.SecurityScheme
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
+import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
 import org.octopusden.octopus.vcsfacade.client.common.dto.ErrorResponse
 import org.octopusden.octopus.vcsfacade.client.common.dto.GroupExistence
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import org.octopusden.octopus.vcsfacade.config.ProvisioningWebConfig
-import org.octopusden.octopus.vcsfacade.exception.ProvisioningNotImplementedException
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
+import org.octopusden.octopus.vcsfacade.service.CreateRequest
 import org.octopusden.octopus.vcsfacade.service.CreateRequestChecks
 import org.octopusden.octopus.vcsfacade.service.ProvisioningTarget
 import org.octopusden.octopus.vcsfacade.service.ProvisioningTargetResolver
+import org.octopusden.octopus.vcsfacade.service.RepositoryCreator
 import org.octopusden.octopus.vcsfacade.service.UploadedZips
+import org.octopusden.octopus.vcsfacade.service.VcsServiceProvisioningProvider
 import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -74,6 +79,7 @@ import org.springframework.web.multipart.MultipartFile
 class ProvisioningController(
     private val provisioningTargetResolver: ProvisioningTargetResolver,
     private val uploadedZips: UploadedZips,
+    private val repositoryCreator: RepositoryCreator,
 ) {
     @Operation(
         summary = "Check whether the project or organisation of a repository exists",
@@ -120,8 +126,7 @@ class ProvisioningController(
             "and optional zip `content` as multipart parts. A blank, multi-line, padded or over-long marker, " +
             "or a missing or invalid branch, " +
             "answers 400 INVALID_REQUEST; a zip that fails the content rules answers 400 INVALID_CONTENT " +
-            "naming the first offending entry. Requires the CREATE_REPOSITORIES permission. " +
-            "Nothing is created yet: once the permission, allow-list, request and content checks pass, the call answers 501.",
+            "naming the first offending entry. Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
         parameters = [Parameter(name = "sshUrl", `in` = ParameterIn.QUERY, description = SSH_URL_DESCRIPTION, required = true)],
     )
@@ -132,14 +137,30 @@ class ProvisioningController(
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
-            responseCode = "501",
-            description = "The create is not implemented yet (error code OTHER)",
+            responseCode = "201",
+            description = "Created: the repository was created, with its content when sent",
+            content = [Content(schema = Schema(implementation = CreateRepositoryResult::class))],
+        ),
+        ApiResponse(
+            responseCode = "200",
+            description = "The repository was already provisioned for this marker; nothing written",
+            content = [Content(schema = Schema(implementation = CreateRepositoryResult::class))],
+        ),
+        ApiResponse(
+            responseCode = "409",
+            description = "REPOSITORY_EXISTS: the repository exists with another description; REPOSITORY_CONFLICT: it carries " +
+                "the marker but holds other content or another default branch. The body carries repositoryState",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+        ),
+        ApiResponse(
+            responseCode = "502",
+            description = "REPOSITORY_EMPTY: the repository is there, empty and marked, but the content could not be pushed; " +
+                "a repeat pushes",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
     )
     @PostMapping("repository", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
     @PreAuthorize("@permissionEvaluator.hasPermission('CREATE_REPOSITORIES')")
-    @Suppress("UNUSED_PARAMETER", "UnusedParameter") // commitMessage is read by the create that follows
     fun createRepository(
         // Resolved from the query string by `ProvisioningWebConfig.CreateTargetInterceptor`, before the upload is parsed.
         @RequestAttribute(ProvisioningWebConfig.TARGET_ATTRIBUTE) target: ProvisioningTarget,
@@ -167,16 +188,23 @@ class ProvisioningController(
         )
         @RequestPart("content", required = false) content: MultipartFile?,
         request: HttpServletRequest,
-    ): Nothing {
-        CreateRequestChecks.validate(marker, branch)
+    ): ResponseEntity<CreateRepositoryResult> {
+        val (checkedMarker, checkedBranch) = CreateRequestChecks.validate(marker, branch)
         // A `content` part without a filename is a form field, not a file: no MultipartFile, so it must not pass as "no content".
         if (content == null && request.getParameter("content") != null) {
             throw InvalidContentException("The content must be sent as a file part")
         }
-        // The upload is kept in a temporary file, checked from there, and deleted when the block ends, whatever happens.
-        content?.let { uploadedZips.validate(it) }.use {
-            throw ProvisioningNotImplementedException("Repository create is not implemented yet")
+        // The upload is kept in a temporary file, checked and pushed from there, and deleted when the block ends,
+        // whatever happens.
+        val result = content?.let { uploadedZips.validate(it) }.use { validatedZip ->
+            repositoryCreator.create(
+                VcsServiceProvisioningProvider(target.service),
+                target.group,
+                target.repository,
+                CreateRequest(checkedMarker, checkedBranch, commitMessage, validatedZip),
+            )
         }
+        return ResponseEntity.status(if (result.created) HttpStatus.CREATED else HttpStatus.OK).body(result)
     }
 
     companion object {
