@@ -88,7 +88,8 @@ The request rules: the `marker` is not blank, is a single line, has no leading o
 content checks.
 
 The content rules: `content` is a file part (a plain form field is rejected) and opens as a zip, no entry has a `.git`
-path segment at any depth, no path is absolute or escapes the root, no symlink points outside the root (also through
+path segment at any depth, entry names and symlink targets are UTF-8 without NUL (a zip with names in a legacy code page
+such as CP437 or CP866 is rejected, since the code page can't be told from the bytes), no path is absolute or escapes the root, no symlink points outside the root (also through
 other symlinks of the zip), no path is used twice (or below a file), a directory entry carries no data, and the zip inflates to
 at most 10 times `max-content-size` in at most 100,000 entries; otherwise `400 INVALID_CONTENT` naming the first
 offending entry (symlink chains are checked after every entry is read). Executable bits and symlinks inside the root are kept. A larger upload answers `413 INVALID_CONTENT`.

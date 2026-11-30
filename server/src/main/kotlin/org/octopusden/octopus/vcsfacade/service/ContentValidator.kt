@@ -87,7 +87,7 @@ class ContentValidator internal constructor(
         state: Collected,
     ) {
         val name = entry.name
-        if (garbledName(entry)) throw reject(name, "has a name that is not valid UTF-8")
+        if (garbledName(entry)) throw reject(name, "has a name that is not valid UTF-8 (zip it with UTF-8 names)")
         val path = resolveOrReject(name, name) { it }
         val isDirectory = entry.unixMode and FILE_TYPE_MASK == DIRECTORY || entry.isDirectory
         oddKind(entry, isDirectory)?.let { throw reject(name, it) }
@@ -288,9 +288,19 @@ private fun strictUtf8(bytes: ByteArray): String? =
     }
 
 /**
- * Whether the entry's name bytes are not valid UTF-8. The zip library decodes names leniently (bad bytes become `?`),
- * so such a name would silently become a different path. A name taken from a Unicode path extra field is decoded
- * properly, so then the legacy raw bytes don't matter.
+ * Whether the bytes the entry's name was actually taken from are not valid UTF-8. The zip library decodes names
+ * leniently (bad bytes become `?`), so such a name would silently become a different path. Names must be UTF-8:
+ * legacy code pages (CP437, CP866, ...) can't be told apart, so guessing one would create wrong file names.
+ *
+ * The source is the one the library used: a Unicode path extra field only when its CRC matched the raw name,
+ * otherwise the raw name itself.
  */
-private fun garbledName(entry: ZipArchiveEntry): Boolean =
-    entry.getExtraField(UnicodePathExtraField.UPATH_ID) == null && entry.rawName?.let { strictUtf8(it) == null } ?: false
+private fun garbledName(entry: ZipArchiveEntry): Boolean {
+    val source =
+        if (entry.nameSource == ZipArchiveEntry.NameSource.UNICODE_EXTRA_FIELD) {
+            (entry.getExtraField(UnicodePathExtraField.UPATH_ID) as? UnicodePathExtraField)?.unicodeName
+        } else {
+            entry.rawName
+        }
+    return source != null && strictUtf8(source) == null
+}

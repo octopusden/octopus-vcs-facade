@@ -184,7 +184,8 @@ When create made the repository but could not push the content, it SHALL answer
 ### Requirement: Content is checked before anything is written
 
 Create SHALL check the zip before creating the repository and SHALL answer
-`400 INVALID_CONTENT`, creating nothing, when the zip does not open, contains an entry with a
+`400 INVALID_CONTENT`, creating nothing, when the zip does not open, contains an entry name or
+symlink target that is not UTF-8 or contains NUL, contains an entry with a
 `.git` path segment, contains an absolute path or a path or symlink (also through other symlinks of the zip) that escapes the repository
 root. An upload larger than `vcs-facade.provisioning.max-content-size` SHALL answer `413`.
 

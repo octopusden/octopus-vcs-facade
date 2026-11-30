@@ -154,6 +154,11 @@ Read the state first, then:
 Before anything is written, and before the repository is created:
 
 - `content` is a file part (with a filename), not a plain form field, and is a zip that opens;
+- entry names and symlink targets are UTF-8 with no NUL: a name is taken from the bytes the zip
+  library used (the raw name, with or without the UTF-8 flag, or a Unicode path extra field whose
+  CRC matches), and those bytes must be valid UTF-8. Legacy code pages (CP437, CP866, ...) can't be
+  told apart from the bytes alone, so guessing one would create wrong file names; such a zip is
+  rejected instead;
 - no entry has a path segment `.git`;
 - no entry is absolute or escapes the root after normalising `..`; no symlink points outside the
   root, where a target is resolved as a file system would, through the other symlinks of the
