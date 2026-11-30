@@ -3,7 +3,10 @@ package org.octopusden.octopus.vcsfacade.config
 import jakarta.servlet.MultipartConfigElement
 import org.apache.coyote.http11.AbstractHttp11Protocol
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
+import org.octopusden.octopus.vcsfacade.service.ContentPusher
 import org.octopusden.octopus.vcsfacade.service.ContentValidator
+import org.octopusden.octopus.vcsfacade.service.JGitContentPusher
+import org.octopusden.octopus.vcsfacade.service.RepositoryCreator
 import org.octopusden.octopus.vcsfacade.service.UploadedZips
 import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.web.embedded.tomcat.TomcatConnectorCustomizer
@@ -89,6 +92,17 @@ class ProvisioningConfig {
         }
         return UploadedZips(tempDir, validator)
     }
+
+    // The properties check that both are set when provisioning is enabled.
+    @Bean
+    fun contentPusher(properties: ProvisioningProperties): ContentPusher =
+        JGitContentPusher(
+            checkNotNull(properties.commitAuthor.name) { "The commit author name is not set" },
+            checkNotNull(properties.commitAuthor.email) { "The commit author email is not set" },
+        )
+
+    @Bean
+    fun repositoryCreator(pusher: ContentPusher): RepositoryCreator = RepositoryCreator(pusher)
 
     companion object {
         private const val REQUEST_OVERHEAD_BYTES = 64L * 1024

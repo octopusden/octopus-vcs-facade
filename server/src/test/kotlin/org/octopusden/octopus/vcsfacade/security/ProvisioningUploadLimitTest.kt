@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.`when`
+import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
+import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
+import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
 import org.octopusden.octopus.vcsfacade.service.TestZips
 import org.springframework.boot.test.context.SpringBootTest
 import java.net.URI
@@ -104,9 +107,11 @@ class ProvisioningUploadLimitTest : RealTomcatProvisioningTest() {
     }
 
     @Test
-    fun `an upload within the limit reaches the handler`() {
+    fun `an upload within the limit reaches the creator`() {
+        val state = RepositoryState(RepositoryStatus.PRESENT, "m-1", "main", hasCommits = true)
+        `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenReturn(CreateRepositoryResult(true, state))
         val response = upload(fileSize = 0, content = TestZips.zip { file("a.txt", "x") })
-        assertEquals(501, response.statusCode(), response.body())
+        assertEquals(201, response.statusCode(), response.body())
     }
 
     @Test

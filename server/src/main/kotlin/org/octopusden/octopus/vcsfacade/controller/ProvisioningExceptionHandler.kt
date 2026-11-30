@@ -4,9 +4,11 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.ErrorResponse
 import org.octopusden.octopus.vcsfacade.client.common.dto.VcsFacadeErrorCode
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryEmptyException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
 import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
 import org.octopusden.octopus.vcsfacade.exception.ContentTooLargeException
-import org.octopusden.octopus.vcsfacade.exception.ProvisioningNotImplementedException
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.core.Ordered
@@ -98,15 +100,39 @@ class ProvisioningExceptionHandler {
         return ErrorResponse(VcsFacadeErrorCode.INVALID_CONTENT, UPLOAD_TOO_LARGE)
     }
 
-    // Temporary, until the create is implemented.
-    @ExceptionHandler(ProvisioningNotImplementedException::class)
-    @ResponseStatus(HttpStatus.NOT_IMPLEMENTED)
+    @ExceptionHandler(RepositoryExistsException::class)
+    @ResponseStatus(HttpStatus.CONFLICT)
     @ResponseBody
-    fun handleNotImplemented(exception: ProvisioningNotImplementedException): ErrorResponse {
-        log.warn("Not implemented: {}", exception.message)
+    fun handleRepositoryExists(exception: RepositoryExistsException): ErrorResponse {
+        log.warn("Repository exists")
         return ErrorResponse(
-            VcsFacadeErrorCode.OTHER,
-            exception.message ?: VcsFacadeErrorCode.OTHER.defaultMessage,
+            VcsFacadeErrorCode.REPOSITORY_EXISTS,
+            exception.message ?: VcsFacadeErrorCode.REPOSITORY_EXISTS.defaultMessage,
+            repositoryState = exception.state,
+        )
+    }
+
+    @ExceptionHandler(RepositoryConflictException::class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ResponseBody
+    fun handleRepositoryConflict(exception: RepositoryConflictException): ErrorResponse {
+        log.warn("Repository conflict")
+        return ErrorResponse(
+            VcsFacadeErrorCode.REPOSITORY_CONFLICT,
+            exception.message ?: VcsFacadeErrorCode.REPOSITORY_CONFLICT.defaultMessage,
+            repositoryState = exception.state,
+        )
+    }
+
+    @ExceptionHandler(RepositoryEmptyException::class)
+    @ResponseStatus(HttpStatus.BAD_GATEWAY)
+    @ResponseBody
+    fun handleRepositoryEmpty(exception: RepositoryEmptyException): ErrorResponse {
+        // The cause chain says why the push failed.
+        log.warn("Content push failed", exception)
+        return ErrorResponse(
+            VcsFacadeErrorCode.REPOSITORY_EMPTY,
+            exception.message ?: VcsFacadeErrorCode.REPOSITORY_EMPTY.defaultMessage,
         )
     }
 

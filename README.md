@@ -27,9 +27,9 @@ Project version is used as docker image tag and **project-unique identifier** of
 ## Repository provisioning
 
 Two read endpoints for the component provisioning service, which checks a repository's group and reads its state
-before provisioning it, and a create endpoint. The create runs every check on its request and its zip, then answers
-`501` until the create itself is implemented: nothing is written to a VCS yet. Off by default: nothing below exists,
-and no authentication is wired, until `vcs-facade.provisioning.enabled` is `true`. Existing endpoints stay public either way.
+before provisioning it, and a create endpoint. The create runs every check on its request and its zip, then creates
+the repository and pushes the content. Off by default: nothing below exists, and no authentication is wired, until
+`vcs-facade.provisioning.enabled` is `true`. Existing endpoints stay public either way.
 
 ### Configuration
 
@@ -85,14 +85,14 @@ All take the repository SSH URL as the `sshUrl` query parameter and a bearer tok
 |---------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `GET /rest/api/2/groups?sshUrl=`                  | `200 {"exists": true\|false}`: whether the project or organisation exists.                                                                                                                   |
 | `GET /rest/api/2/repository/state?sshUrl=`        | `200 {"status": "MISSING"\|"PRESENT", "marker", "defaultBranch", "hasCommits", "rootCommitMarker"}`. `marker` is the repository description, `rootCommitMarker` the `Provisioning-Marker` trailer of the root commit (`null` when absent). |
-| `POST /rest/api/2/repository?sshUrl=`             | `multipart/form-data` with `marker`, `branch`, an optional `commitMessage` and an optional `content`, a zip sent as a file part. Answers `501` for now, after the checks below.                |
+| `POST /rest/api/2/repository?sshUrl=`             | `multipart/form-data` with `marker`, `branch`, an optional `commitMessage` and an optional `content`, a zip sent as a file part. Creates the repository and pushes the content, after the checks below. |
 
 A missing group or repository is a normal `200` answer of the reads.
 
 The create runs these checks in order and stops at the first failure:
-permission (`401`/`403`), allow-list (`403`), request (`400`), content (`400`/`413`), then `501`. The permission and
-the allow-list are settled before the upload is read, so an oversized upload from a caller who may not use the
-endpoint answers `403`, not `413`.
+permission (`401`/`403`), allow-list (`403`), request (`400`), content (`400`/`413`), then the create (`201`/`200`,
+`409`, `502`). The permission and the allow-list are settled before the upload is read, so an oversized upload from a
+caller who may not use the endpoint answers `403`, not `413`.
 
 The request rules: the `marker` is not blank, is a single line of printable characters (no control or line-separator
 characters), has no leading or trailing whitespace and is at most 255 characters, and the `branch` is given and is a
@@ -114,9 +114,10 @@ Errors:
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
+| 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
-| 501    | The create passed every check; it is not implemented yet and writes nothing.                                                |
+| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed; a repeat pushes.        |
 | 5xx    | The VCS could not be read. This is never answered as "missing".                                                             |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
