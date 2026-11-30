@@ -1,26 +1,41 @@
 package org.octopusden.octopus.vcsfacade
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.FileMode
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.revwalk.RevCommit
+import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import org.eclipse.jgit.treewalk.TreeWalk
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 import org.octopusden.octopus.infrastructure.common.test.TestClient
 import org.octopusden.octopus.vcsfacade.client.common.dto.CreatePullRequest
+import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
 import org.octopusden.octopus.vcsfacade.client.common.dto.CreateTag
+import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
 import org.octopusden.octopus.vcsfacade.client.common.dto.SearchIssuesInRangesRequest
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
+import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
 import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.util.Date
 
 abstract class BaseVcsFacadeFunctionalTest(
@@ -271,12 +286,16 @@ abstract class BaseVcsFacadeFunctionalTest(
     }
 
     /** A zip with one entry per name, the content `content of <name>` and the Unix mode given. */
-    private fun zipOf(vararg entries: Pair<String, Int>): ByteArray {
+    private fun zipOf(vararg entries: Pair<String, Int>): ByteArray =
+        zipOfContents(*entries.map { (name, mode) -> Triple(name, mode, "content of $name") }.toTypedArray())
+
+    /** A zip with one entry per (name, Unix mode, content); a symlink entry holds its target as the content. */
+    private fun zipOfContents(vararg entries: Triple<String, Int, String>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipArchiveOutputStream(out).use { zip ->
-            entries.forEach { (name, mode) ->
+            entries.forEach { (name, mode, content) ->
                 zip.putArchiveEntry(ZipArchiveEntry(name).apply { unixMode = mode })
-                zip.write("content of $name".toByteArray())
+                zip.write(content.toByteArray())
                 zip.closeArchiveEntry()
             }
         }
@@ -315,6 +334,277 @@ abstract class BaseVcsFacadeFunctionalTest(
     }
     // </editor-fold>
 
+    // <editor-fold defaultstate="collapsed" desc="repository provisioning create">
+    // Each test has a repository of its own. What a create pushed is read back with a clone, through the URL the test runner reaches the VCS by.
+
+    /** The URL of the repository for a clone from the test runner. */
+    protected abstract fun vcsCloneUrl(
+        group: String,
+        repository: String,
+    ): String
+
+    protected abstract val vcsUser: String
+
+    protected abstract val vcsPassword: String
+
+    /** The default branch of a repository, also when it is empty. */
+    protected open fun defaultBranchOf(
+        group: String,
+        repository: String,
+    ): String? = provisioningClient.getRepositoryState(testService.sshUrl(group, repository)).defaultBranch
+
+    @Test
+    fun createWithContentTest() {
+        val name = "create-with-content"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "marker-$name"
+        val response = create(sshUrl, marker, DEVELOP, contentZip(), COMMIT_MESSAGE)
+        assertCreateResult(response, 201, true, expectedState(marker, DEVELOP, true))
+        val state = awaitState(sshUrl) { it.hasCommits }
+        Assertions.assertEquals(expectedState(marker, DEVELOP, true), state)
+        withClone(name) { git ->
+            Assertions.assertEquals("refs/heads/$DEVELOP", git.repository.fullBranch)
+            Assertions.assertEquals(listOf("refs/remotes/origin/$DEVELOP"), remoteBranches(git))
+            val commit = git.log().call().single()
+            Assertions.assertEquals(0, commit.parentCount)
+            listOf(commit.authorIdent, commit.committerIdent).forEach {
+                Assertions.assertEquals(AUTHOR_NAME, it.name)
+                Assertions.assertEquals(AUTHOR_EMAIL, it.emailAddress)
+            }
+            Assertions.assertEquals("$COMMIT_MESSAGE\n\nProvisioning-Marker: $marker", commit.fullMessage.trimEnd())
+            assertEntry(git.repository, commit, "run.sh", FileMode.EXECUTABLE_FILE, "content of run.sh")
+            assertEntry(git.repository, commit, "src/a.txt", FileMode.REGULAR_FILE, "content of src/a.txt")
+            assertEntry(git.repository, commit, "link", FileMode.SYMLINK, "src/a.txt")
+        }
+    }
+
+    @Test
+    fun createWithoutContentWithLongestMarkerTest() {
+        val name = "create-empty-longest-marker"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "m-" + "x".repeat(253)
+        Assertions.assertEquals(255, marker.length)
+        assertCreateResult(create(sshUrl, marker, DEVELOP), 201, true, expectedState(marker, DEVELOP, false))
+        val state = awaitState(sshUrl) { it.status == RepositoryStatus.PRESENT }
+        Assertions.assertEquals(marker, state.marker)
+        Assertions.assertFalse(state.hasCommits)
+        Assertions.assertEquals(DEVELOP, defaultBranchOf(GROUP, name))
+    }
+
+    @Test
+    fun createThroughClientTest() {
+        val name = "create-through-client"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "marker-$name"
+        val first = provisioningClient.createRepository(sshUrl, marker, DEVELOP, COMMIT_MESSAGE, contentZip())
+        Assertions.assertTrue(first.created)
+        Assertions.assertEquals(expectedState(marker, DEVELOP, true), first.state)
+        val second = provisioningClient.createRepository(sshUrl, marker, DEVELOP, COMMIT_MESSAGE, contentZip())
+        Assertions.assertFalse(second.created)
+        Assertions.assertEquals(first.state, second.state)
+    }
+
+    @Test
+    fun createRepeatedAfterSuccessTest() {
+        val name = "create-repeated"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "marker-$name"
+        assertCreateResult(create(sshUrl, marker, DEVELOP, contentZip()), 201, true, expectedState(marker, DEVELOP, true))
+        val stateBefore = awaitState(sshUrl) { it.hasCommits && it.rootCommitMarker == marker }
+        val headBefore = withClone(name) { headOf(it) }
+        assertCreateResult(create(sshUrl, marker, DEVELOP, contentZip()), 200, false, stateBefore)
+        Assertions.assertEquals(stateBefore, provisioningClient.getRepositoryState(sshUrl))
+        Assertions.assertEquals(headBefore, withClone(name) { headOf(it) })
+    }
+
+    @Test
+    fun createAfterLostResponseTest() {
+        // The first call made the repository but its answer was lost; the caller sends the same marker and branch again, now with content.
+        val name = "create-lost-response"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "marker-$name"
+        assertCreateResult(create(sshUrl, marker, DEVELOP), 201, true, expectedState(marker, DEVELOP, false))
+        assertCreateResult(create(sshUrl, marker, DEVELOP, contentZip()), 201, true, expectedState(marker, DEVELOP, true))
+        awaitState(sshUrl) { it.hasCommits && it.rootCommitMarker == marker }
+        withClone(name) { git ->
+            val commit = git.log().call().single()
+            assertEntry(git.repository, commit, "run.sh", FileMode.EXECUTABLE_FILE, "content of run.sh")
+        }
+    }
+
+    @Test
+    fun createForeignRepositoryTest() {
+        val name = "create-foreign"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val otherMarker = "marker-other"
+        assertCreateResult(create(sshUrl, otherMarker, DEVELOP), 201, true, expectedState(otherMarker, DEVELOP, false))
+        val response = create(sshUrl, "marker-$name", DEVELOP, contentZip())
+        assertRejected(response, 409, "REPOSITORY_EXISTS")
+        Assertions.assertEquals(otherMarker, errorState(response).marker)
+        val exists = Assertions.assertThrows(RepositoryExistsException::class.java) {
+            provisioningClient.createRepository(sshUrl, "marker-$name", DEVELOP, null, contentZip())
+        }
+        Assertions.assertEquals(otherMarker, exists.state?.marker)
+        val state = provisioningClient.getRepositoryState(sshUrl)
+        Assertions.assertEquals(otherMarker, state.marker)
+        Assertions.assertFalse(state.hasCommits)
+    }
+
+    @Test
+    fun createOverForeignContentTest() {
+        val name = "create-foreign-content"
+        val sshUrl = testService.sshUrl(GROUP, name)
+        val marker = "marker-$name"
+        assertCreateResult(create(sshUrl, marker, DEVELOP), 201, true, expectedState(marker, DEVELOP, false))
+        val foreignHead = pushForeignCommit(name)
+        awaitState(sshUrl) { it.hasCommits }
+        val response = create(sshUrl, marker, DEVELOP, contentZip())
+        assertRejected(response, 409, "REPOSITORY_CONFLICT")
+        Assertions.assertEquals(marker, errorState(response).marker)
+        Assertions.assertTrue(errorState(response).hasCommits)
+        val conflict = Assertions.assertThrows(RepositoryConflictException::class.java) {
+            provisioningClient.createRepository(sshUrl, marker, DEVELOP, null, contentZip())
+        }
+        Assertions.assertEquals(marker, conflict.state?.marker)
+        Assertions.assertEquals(foreignHead, withClone(name) { headOf(it) })
+    }
+
+    private fun create(
+        sshUrl: String,
+        marker: String,
+        branch: String,
+        content: ByteArray? = null,
+        commitMessage: String? = null,
+    ): HttpResponse<String> =
+        httpCreate(
+            sshUrl,
+            ProvisioningTestAuth.withPermission(),
+            listOfNotNull("marker" to marker, "branch" to branch, commitMessage?.let { "commitMessage" to it }).toMap(),
+            content,
+        )
+
+    /** `run.sh` (executable), `src/a.txt` (regular) and the symlink `link` to `src/a.txt`. */
+    private fun contentZip() =
+        zipOfContents(
+            Triple("run.sh", EXECUTABLE, "content of run.sh"),
+            Triple("src/a.txt", REGULAR, "content of src/a.txt"),
+            Triple("link", SYMLINK, "src/a.txt"),
+        )
+
+    /** The state a create answers with: built from the request, the root commit carrying the marker when there is content. */
+    private fun expectedState(
+        marker: String,
+        branch: String,
+        withContent: Boolean,
+    ) = RepositoryState(RepositoryStatus.PRESENT, marker, branch, withContent, marker.takeIf { withContent })
+
+    private fun assertCreateResult(
+        response: HttpResponse<String>,
+        status: Int,
+        created: Boolean,
+        state: RepositoryState,
+    ) {
+        Assertions.assertEquals(status, response.statusCode(), response.body())
+        Assertions.assertEquals(
+            CreateRepositoryResult(created, state),
+            OBJECT_MAPPER.readValue(response.body(), CreateRepositoryResult::class.java),
+        )
+    }
+
+    /** The `repositoryState` of a 409 body. */
+    private fun errorState(response: HttpResponse<String>): RepositoryState =
+        OBJECT_MAPPER.treeToValue(OBJECT_MAPPER.readTree(response.body()).path("repositoryState"), RepositoryState::class.java)
+
+    /** Polls the state until it holds: Gitea keeps reporting an empty repository for a moment after a push. */
+    private fun awaitState(
+        sshUrl: String,
+        predicate: (RepositoryState) -> Boolean,
+    ): RepositoryState {
+        var state = provisioningClient.getRepositoryState(sshUrl)
+        repeat(STATE_POLLS) {
+            if (predicate(state)) return state
+            Thread.sleep(STATE_POLL_MILLIS)
+            state = provisioningClient.getRepositoryState(sshUrl)
+        }
+        if (predicate(state)) return state
+        throw AssertionError("The repository state of $sshUrl did not settle, the last one: $state")
+    }
+
+    /** Clones the repository into a temporary directory, runs [action] on it and deletes the directory. */
+    private fun <T> withClone(
+        repository: String,
+        action: (Git) -> T,
+    ): T {
+        val directory = Files.createTempDirectory("ft-clone-$repository-").toFile()
+        try {
+            Git
+                .cloneRepository()
+                .setURI(vcsCloneUrl(GROUP, repository))
+                .setDirectory(directory)
+                .setCredentialsProvider(UsernamePasswordCredentialsProvider(vcsUser, vcsPassword))
+                .call()
+                .use { return action(it) }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun headOf(git: Git): String = git.repository.resolve("HEAD").name
+
+    private fun remoteBranches(git: Git): List<String> =
+        git.repository.refDatabase
+            .getRefsByPrefix("refs/remotes/origin/")
+            .map { it.name }
+            .filter { it != "refs/remotes/origin/HEAD" }
+
+    private fun assertEntry(
+        repository: Repository,
+        commit: RevCommit,
+        path: String,
+        mode: FileMode,
+        content: String,
+    ) {
+        TreeWalk.forPath(repository, path, commit.tree).use { walk ->
+            Assertions.assertNotNull(walk, "$path is missing")
+            Assertions.assertEquals(mode.bits, walk.getFileMode(0).bits, "mode of $path")
+            Assertions.assertEquals(content, String(repository.open(walk.getObjectId(0)).bytes), "content of $path")
+        }
+    }
+
+    /** Pushes a commit without a marker to `develop` of the repository, as someone else would; returns its id. */
+    private fun pushForeignCommit(repository: String): String {
+        val directory = Files.createTempDirectory("ft-foreign-$repository-").toFile()
+        try {
+            Git
+                .init()
+                .setDirectory(directory)
+                .setInitialBranch(DEVELOP)
+                .call()
+                .use { git ->
+                    File(directory, "foreign.txt").writeText("foreign content")
+                    git.add().addFilepattern("foreign.txt").call()
+                    val author = PersonIdent("Someone Else", "someone@example.org")
+                    val commit = git
+                        .commit()
+                        .setMessage("Foreign commit")
+                        .setAuthor(author)
+                        .setCommitter(author)
+                        .setSign(false)
+                        .call()
+                    git
+                        .push()
+                        .setRemote(vcsCloneUrl(GROUP, repository))
+                        .setRefSpecs(RefSpec("refs/heads/$DEVELOP:refs/heads/$DEVELOP"))
+                        .setCredentialsProvider(UsernamePasswordCredentialsProvider(vcsUser, vcsPassword))
+                        .call()
+                    return commit.name
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+    // </editor-fold>
+
     companion object {
         // Both must be in, and the second out of, `vcs-facade.vcs.services[].provisioning.allowed-groups` of the ft config.
         const val ABSENT_GROUP = "absentgroup"
@@ -323,6 +613,20 @@ abstract class BaseVcsFacadeFunctionalTest(
         private const val BOUNDARY = "ft-boundary"
         private const val REGULAR = 0x81A4 // 0100644
         private const val EXECUTABLE = 0x81ED // 0100755
+        private const val SYMLINK = 0xA1FF // 0120777
+
+        private const val DEVELOP = "develop"
+        private const val COMMIT_MESSAGE = "Initial import"
+
+        // `vcs-facade.provisioning.commit-author` in ft/docker/application-vcs-facade.yml.
+        private const val AUTHOR_NAME = "VCS Facade Provisioning"
+        private const val AUTHOR_EMAIL = "vcs-facade-provisioning@example.org"
+
+        // Up to about 5 seconds for the state to settle.
+        private const val STATE_POLLS = 20
+        private const val STATE_POLL_MILLIS = 250L
+
+        private val OBJECT_MAPPER = jacksonObjectMapper()
 
         // Over the 1MB limit, and under what the server swallows of an unread body, so the 413 is answered, not a reset.
         private const val TOO_LARGE_BYTES = 1024 * 1024 + 256 * 1024
