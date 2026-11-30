@@ -116,7 +116,7 @@ Errors:
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`. |
-| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed; a repeat pushes.        |
+| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused; a repeat pushes. |
 | 5xx    | The VCS could not be read, or the create call of the VCS failed. This is never answered as "missing".                       |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
@@ -165,7 +165,9 @@ If the answer is lost or the client times out, send the same request again.
 * A failed create call is followed by one read. If the repository is there now, the table above decides. If it is
   still missing, the original failure is the answer.
 * A rejected push (the branch was taken in the meantime) reads the state again, up to 6 times 500 ms apart while the
-  repository looks empty. Our marker on the first commit gives `200`, anything else `409 REPOSITORY_CONFLICT`.
+  repository looks empty: our marker on the first commit gives `200`; still empty after the reads gives
+  `502 REPOSITORY_EMPTY`; anything else `409 REPOSITORY_CONFLICT`. Two identical creates at the same moment end the
+  same way: one answers `201`, the other `200`.
 * A `201` answers with the state the push made. It is not read back, because Gitea may report the repository as empty
   for about a second after a push.
 
@@ -207,7 +209,8 @@ Conflict (`409`):
 }
 ```
 
-The fixed messages of the `409` and `502` answers:
+The fixed messages of the `409` and `502` answers (the `502` message also covers a push the server refused while the
+repository stayed empty):
 
 | Code                  | Message                                                                                         |
 |-----------------------|-------------------------------------------------------------------------------------------------|

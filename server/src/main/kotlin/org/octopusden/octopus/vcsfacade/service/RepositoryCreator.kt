@@ -163,8 +163,7 @@ class RepositoryCreator(
             return settleRejected(provider, group, repository, request, rejected)
         } catch (failed: Exception) {
             // Whatever the cause, the repository stays as it is, empty and marked; a repeat pushes.
-            throw RepositoryEmptyException("The repository is there, empty and marked, but its content could not be pushed")
-                .also { it.initCause(failed) }
+            throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(failed) }
         }
         return pushed(request, hasCommits = true)
     }
@@ -178,6 +177,11 @@ class RepositoryCreator(
     ): CreateRepositoryResult {
         val now = settledState(provider, group, repository)
         if (now.marker == request.marker && isOurs(now, request)) return CreateRepositoryResult(created = false, state = now)
+        // Any refusal by the server ends here, a hook's included: if the repository is still empty after the reads,
+        // nothing foreign is there and the push is what failed.
+        if (now.status == RepositoryStatus.PRESENT && now.marker == request.marker && !now.hasCommits) {
+            throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(rejected) }
+        }
         throw RepositoryConflictException(
             "The push was rejected and the repository holds content that does not carry the request's marker",
             now,
@@ -203,6 +207,7 @@ class RepositoryCreator(
     }
 
     companion object {
+        private const val EMPTY_MESSAGE = "The repository is there, empty and marked, but its content could not be pushed"
         const val MAX_STATE_READS = 6
         const val STATE_READ_PAUSE_MILLIS = 500L
     }

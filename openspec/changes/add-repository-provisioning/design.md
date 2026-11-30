@@ -110,13 +110,15 @@ Read the state first, then:
     reports the HTTP status of a failed create, so "already exists" cannot be told from other
     failures by the error itself;
   - the push is a create-only ref update (expected old value: none) and never forced; when it is
-    rejected, read again: our trailer on the root → `200`, anything else →
-    `409 REPOSITORY_CONFLICT`.
+    rejected, read again: our trailer on the root → `200`, still empty and marked → `502
+    REPOSITORY_EMPTY`, anything else → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
+    moment build the same commit; the push that finds it already there counts as rejected and ends at `200`.
 - **The state after a push is the one the push made, not read back.** Gitea acknowledges a push
   but goes on reporting the repository as empty for up to about a second. So a `201` after a
   push answers with the state the push produced (marker, branch, a root commit carrying the
   marker), and a rejected push reads the state up to 6 times, 500 ms apart, while the repository
-  still looks empty, before it settles on `409 REPOSITORY_CONFLICT`. A repeat sent within that
+  still looks empty, before it settles: our trailer → `200`, still empty → `502 REPOSITORY_EMPTY`
+  (the server refused the push), otherwise `409 REPOSITORY_CONFLICT`. A repeat sent within that
   second may see the repository as ours and empty, push, get rejected, and then end at `200`
   through the same path.
 - **No write without the marker, no deletes**, in any path.
