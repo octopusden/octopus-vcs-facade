@@ -139,7 +139,7 @@ objects:
           - name: SETUP_DISPLAYNAME
             value: Bitbucket
           - name: SETUP_BASEURL
-            value: "http://localhost:7990"
+            value: "${BITBUCKET_BASE_URL}"
           - name: SETUP_SYSADMIN_EMAILADDRESS
             value: admin@domain.corp
           - name: SETUP_SYSADMIN_DISPLAYNAME
@@ -220,4 +220,7 @@ parameters:
   required: true
 - description: Tag of postgres image
   name: POSTGRES_IMAGE_TAG
+  required: true
+- description: Base URL of bitbucket, as vcs-facade reaches it
+  name: BITBUCKET_BASE_URL
   required: true
