@@ -134,11 +134,11 @@ The change is archived after the third pull request is merged.
 
 ## 15. Create
 
-- [ ] 15.1 Failing tests for the decision table (design D4) with a fake provider: each row,
+- [x] 15.1 Failing tests for the decision table (design D4) with a fake provider: each row,
       including `409` bodies carrying the state found.
-- [ ] 15.2 Failing tests for races: provider create rejects because the repository exists →
+- [x] 15.2 Failing tests for races: provider create rejects because the repository exists →
       re-read and decide; push rejected → re-read → `200` with our trailer, `409` otherwise.
-- [ ] 15.3 Failing test: push fails after create → `502 REPOSITORY_EMPTY`, repository left
+- [x] 15.3 Failing test: push fails after create → `502 REPOSITORY_EMPTY`, repository left
       marked.
 - [ ] 15.4 `POST /rest/api/2/repository` replaces `501`, synchronous: read, check, create with
       description and default branch (`defaultBranch` on Bitbucket, `default_branch` on Gitea),
