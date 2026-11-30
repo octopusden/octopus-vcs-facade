@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.enums.ParameterIn
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType
 import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.ExampleObject
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.media.SchemaProperty
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -52,12 +53,11 @@ import org.springframework.web.multipart.MultipartFile
 @Tag(name = "Repository provisioning", description = "Reads and create for the component provisioning service")
 // Declared here, not globally, so the scheme appears in the API description only when provisioning is enabled.
 @SecurityScheme(name = ProvisioningController.BEARER_AUTH, type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
-// Error responses shared by every operation of this controller.
+// Error responses of the read operations. The create declares its own 400 and 500, which replace these for it.
 @ApiResponses(
     ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it; on the create also a bad " +
-            "marker or a missing or invalid branch. INVALID_CONTENT: on the create, the zip breaks a content rule",
+        description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),
     ApiResponse(
@@ -123,11 +123,18 @@ class ProvisioningController(
 
     @Operation(
         summary = "Create a repository, optionally with its first content",
-        description = "Takes the repository SSH URL as a query parameter and the marker, default branch, optional commit message " +
-            "and optional zip `content` as multipart parts. A blank, multi-line, padded or over-long marker, " +
-            "or a missing or invalid branch, " +
-            "answers 400 INVALID_REQUEST; a zip that fails the content rules answers 400 INVALID_CONTENT " +
-            "naming the first offending entry. Requires the CREATE_REPOSITORIES permission.",
+        description = "Takes the repository SSH URL as a query parameter and the marker, default branch, optional commit " +
+            "message and optional zip `content` as multipart parts. The checks run in this order and stop at the first " +
+            "failure: permission (401, 403), allow-list (403 TARGET_NOT_ALLOWED), request (400 INVALID_REQUEST), content " +
+            "(400 INVALID_CONTENT, 413), then the create. The create reads the repository and decides from it: a missing " +
+            "repository is created with the marker as its description and the branch as its default branch, and the " +
+            "content is pushed as one root commit (201); a repository that carries the marker and has no content yet " +
+            "gets the push (201), or answers 200 when none is sent; one that already holds the content of this marker " +
+            "answers 200; a repository with another description answers 409 REPOSITORY_EXISTS, and one that carries the " +
+            "marker but holds other content or another default branch answers 409 REPOSITORY_CONFLICT. Nothing is ever " +
+            "forced, overwritten or deleted. The call is safe to repeat: after a lost answer or a client timeout, send " +
+            "the same request again. It is synchronous, with no 202 and no polling, so the client timeout must cover " +
+            "a push of the largest allowed content. Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
         parameters = [Parameter(name = "sshUrl", `in` = ParameterIn.QUERY, description = SSH_URL_DESCRIPTION, required = true)],
         // Spelled out because the parts are bound with `required = false` (see below), which would list them as optional
@@ -143,7 +150,7 @@ class ProvisioningController(
                         SchemaProperty(name = "branch", schema = Schema(type = "string", description = BRANCH_DESCRIPTION)),
                         SchemaProperty(
                             name = "commitMessage",
-                            schema = Schema(type = "string", description = "The message of the root commit"),
+                            schema = Schema(type = "string", description = COMMIT_MESSAGE_DESCRIPTION),
                         ),
                         SchemaProperty(
                             name = "content",
@@ -156,9 +163,59 @@ class ProvisioningController(
     )
     @ApiResponses(
         ApiResponse(
-            responseCode = "415",
-            description = "OTHER: the request is not multipart/form-data, or has no Content-Type",
+            responseCode = "201",
+            description = "Created: the repository was created, or got its content, by this call. The state is the one " +
+                "the call made, not read back",
+            content = [
+                Content(
+                    schema = Schema(implementation = CreateRepositoryResult::class),
+                    examples = [ExampleObject(name = "created", value = CREATED_EXAMPLE)],
+                ),
+            ],
+        ),
+        ApiResponse(
+            responseCode = "200",
+            description = "The repository was already provisioned for this marker; nothing written",
+            content = [
+                Content(
+                    schema = Schema(implementation = CreateRepositoryResult::class),
+                    examples = [ExampleObject(name = "already provisioned", value = PROVISIONED_EXAMPLE)],
+                ),
+            ],
+        ),
+        ApiResponse(
+            responseCode = "400",
+            description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it; the marker is " +
+                "blank, not a single line of printable characters, padded with whitespace or over 255 characters; the " +
+                "branch is missing or not a valid branch name. INVALID_CONTENT: the content is not a plain file part, " +
+                "does not open as a zip, holds no files, has an entry name or symlink target that is not UTF-8 or holds " +
+                "a NUL, has a `.git` path segment (also as Git reads it on NTFS and HFS+), an absolute or escaping " +
+                "path, a symlink pointing outside the root (also through other " +
+                "symlinks), a path used twice, a directory entry with data, or inflates to more than 10 times the size " +
+                "limit or to more than 100,000 entries. The message names the first offending entry",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+        ),
+        ApiResponse(
+            responseCode = "401",
+            description = "No token, or the token is rejected",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+        ),
+        ApiResponse(
+            responseCode = "403",
+            description = "The token lacks the CREATE_REPOSITORIES permission, or TARGET_NOT_ALLOWED: " +
+                "the VCS has no provisioning credential or the group is not in its allow-list",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+        ),
+        ApiResponse(
+            responseCode = "409",
+            description = "REPOSITORY_EXISTS: the repository exists with another description; REPOSITORY_CONFLICT: it carries " +
+                "the marker but holds other content, or another default branch. The body carries repositoryState",
+            content = [
+                Content(
+                    schema = Schema(implementation = ErrorResponse::class),
+                    examples = [ExampleObject(name = "conflict", value = CONFLICT_EXAMPLE)],
+                ),
+            ],
         ),
         ApiResponse(
             responseCode = "413",
@@ -166,19 +223,13 @@ class ProvisioningController(
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
-            responseCode = "201",
-            description = "Created: the repository was created, with its content when sent",
-            content = [Content(schema = Schema(implementation = CreateRepositoryResult::class))],
+            responseCode = "415",
+            description = "OTHER: the request is not multipart/form-data, or has no Content-Type",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
-            responseCode = "200",
-            description = "The repository was already provisioned for this marker; nothing written",
-            content = [Content(schema = Schema(implementation = CreateRepositoryResult::class))],
-        ),
-        ApiResponse(
-            responseCode = "409",
-            description = "REPOSITORY_EXISTS: the repository exists with another description; REPOSITORY_CONFLICT: it carries " +
-                "the marker but holds other content or another default branch. The body carries repositoryState",
+            responseCode = "500",
+            description = "OTHER: the VCS could not be read, or its create call failed and the repository is still missing",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
@@ -232,12 +283,26 @@ class ProvisioningController(
         private const val BRANCH_DESCRIPTION =
             "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): the default " +
                 "branch of the repository, which must be a valid Git branch name"
+        private const val COMMIT_MESSAGE_DESCRIPTION =
+            "The message of the root commit. Defaults to `Initial content` when missing or blank. " +
+                "A blank line and the trailer `Provisioning-Marker: <marker>` are appended to it"
         private const val CONTENT_DESCRIPTION =
-            "A zip with the initial files, sent as a file part. 400 INVALID_CONTENT unless it opens as a zip, has no " +
-                "`.git` path segment (also as Git reads it on NTFS and HFS+), no absolute or escaping path, " +
-                "no symlink pointing outside (also through other symlinks), " +
-                "no duplicate path, no directory entry with data, " +
-                "and inflates to at most 10 times the size limit in at most 100,000 entries"
+            "Optional. A zip with the initial files, sent as a file part (a plain form field is rejected). " +
+                "400 INVALID_CONTENT unless it opens as a zip and holds at least one file; entry names and symlink " +
+                "targets must be UTF-8 without NUL (no legacy code pages); no entry has a `.git` path segment (also as " +
+                "Git reads it on NTFS and HFS+); no path is absolute or escapes the root; no symlink points outside " +
+                "the root (also through other symlinks); no path " +
+                "is used twice or below a file; no directory entry carries data; and it inflates to at most 10 times " +
+                "the size limit in at most 100,000 entries. 413 when the upload is over the size limit. Executable " +
+                "bits and symlinks are kept"
+
+        private const val CREATED_EXAMPLE = """{"created": true, "state": {"status": "PRESENT", "marker": "my-component", """ +
+            """"defaultBranch": "main", "hasCommits": true, "rootCommitMarker": "my-component"}}"""
+        private const val PROVISIONED_EXAMPLE = """{"created": false, "state": {"status": "PRESENT", "marker": "my-component", """ +
+            """"defaultBranch": "main", "hasCommits": true, "rootCommitMarker": "my-component"}}"""
+        private const val CONFLICT_EXAMPLE = """{"errorCode": "REPOSITORY_CONFLICT", "errorMessage": "The repository holds """ +
+            """content that does not carry the request's marker", "repositoryState": {"status": "PRESENT", """ +
+            """"marker": "my-component", "defaultBranch": "main", "hasCommits": true, "rootCommitMarker": null}}"""
 
         private val log = LoggerFactory.getLogger(ProvisioningController::class.java)
     }

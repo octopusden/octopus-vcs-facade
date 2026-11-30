@@ -160,5 +160,5 @@ The change is archived after the third pull request is merged.
 
 ## 17. Docs
 
-- [ ] 17.1 README: the create decision table.
-- [ ] 17.2 OpenAPI annotations on the create endpoint, with every status and error code.
+- [x] 17.1 README: the create decision table.
+- [x] 17.2 OpenAPI annotations on the create endpoint, with every status and error code.

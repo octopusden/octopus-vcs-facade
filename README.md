@@ -118,6 +118,128 @@ Errors:
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
 | 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed; a repeat pushes.        |
-| 5xx    | The VCS could not be read. This is never answered as "missing".                                                             |
+| 5xx    | The VCS could not be read, or the create call of the VCS failed. This is never answered as "missing".                       |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
+
+### Create
+
+The create reads the repository first and decides from what is there. Two terms:
+
+* **Our marker**: the repository description equals the `marker` of the request exactly.
+* **First commit's marker**: the value of the `Provisioning-Marker: <marker>` line at the end of the message of the
+  first commit (the one with no parent) of the default branch, reported as `rootCommitMarker`. A create writes this
+  line, so it tells content a create with this marker pushed from content pushed by anyone else.
+
+| What is there                                                    | Request has content | Result                                                                                                |
+|------------------------------------------------------------------|---------------------|-------------------------------------------------------------------------------------------------------|
+| Missing                                                          | –                   | Create with description = marker and default branch = `branch` in one call; push when content: `201`. |
+| Our marker, no commits, default branch reported and not `branch` | –                   | `409 REPOSITORY_CONFLICT`, nothing written.                                                           |
+| Our marker, no commits                                           | yes                 | Push: `201`.                                                                                          |
+| Our marker, no commits                                           | no                  | `200`.                                                                                                |
+| Our marker, commits, first commit's marker is ours               | –                   | `200`.                                                                                                |
+| Our marker, commits                                              | no                  | `200`.                                                                                                |
+| Our marker, commits, first commit's marker missing or another    | yes                 | `409 REPOSITORY_CONFLICT`.                                                                            |
+| Any other description                                            | –                   | `409 REPOSITORY_EXISTS`.                                                                              |
+
+Bitbucket can't report the default branch of an empty repository. It then counts as unknown and the create goes on.
+Every `409` body carries `repositoryState`, the state the decision was made from.
+
+#### What a create writes
+
+* The repository, with its description and default branch set in the create call: `defaultBranch` on Bitbucket,
+  `default_branch` on Gitea.
+* With content, exactly one commit with no parent on `branch`. Author and committer are `commit-author`. The message is
+  the `commitMessage` (default `Initial content`), a blank line, and `Provisioning-Marker: <marker>`. File modes are
+  kept: `100644`, `100755` and `120000` (symlinks).
+* The commit is built without a working tree and pushed create-only to the clone URL the provider reports. The push
+  uses the provisioning credential: basic auth for a user name and password, a Bitbucket token as a Bearer token, a
+  Gitea token as the basic-auth password.
+
+Nothing is forced, overwritten or deleted, in any path.
+
+#### Safe to repeat
+
+If the answer is lost or the client times out, send the same request again.
+
+* `502 REPOSITORY_EMPTY`: the repository stays empty and marked. A repeat pushes.
+* A failed create call is followed by one read. If the repository is there now, the table above decides. If it is
+  still missing, the original failure is the answer.
+* A rejected push (the branch was taken in the meantime) reads the state again, up to 6 times 500 ms apart while the
+  repository looks empty. Our marker on the first commit gives `200`, anything else `409 REPOSITORY_CONFLICT`.
+* A `201` answers with the state the push made. It is not read back, because Gitea may report the repository as empty
+  for about a second after a push.
+
+#### Synchronous
+
+Unlike the other endpoints there is no `202` and no polling. Set the client timeout to cover a push of
+`max-content-size`.
+
+#### Bodies
+
+Created (`201`; the same shape with `"created": false` for `200`):
+
+```json
+{
+  "created": true,
+  "state": {
+    "status": "PRESENT",
+    "marker": "my-component",
+    "defaultBranch": "main",
+    "hasCommits": true,
+    "rootCommitMarker": "my-component"
+  }
+}
+```
+
+Conflict (`409`):
+
+```json
+{
+  "errorCode": "REPOSITORY_CONFLICT",
+  "errorMessage": "The repository holds content that does not carry the request's marker",
+  "repositoryState": {
+    "status": "PRESENT",
+    "marker": "my-component",
+    "defaultBranch": "main",
+    "hasCommits": true,
+    "rootCommitMarker": null
+  }
+}
+```
+
+The fixed messages of the `409` and `502` answers:
+
+| Code                  | Message                                                                                         |
+|-----------------------|-------------------------------------------------------------------------------------------------|
+| `REPOSITORY_EXISTS`   | The repository exists and does not carry the request's marker                                   |
+| `REPOSITORY_CONFLICT` | The repository's default branch is not the requested branch                                     |
+| `REPOSITORY_CONFLICT` | The repository holds content that does not carry the request's marker                           |
+| `REPOSITORY_CONFLICT` | The push was rejected and the repository holds content that does not carry the request's marker |
+| `REPOSITORY_EMPTY`    | The repository is there, empty and marked, but its content could not be pushed                  |
+
+### Deployment checklist
+
+| What                                                                           | Where                                            | Notes                                                                                                                                   |
+|--------------------------------------------------------------------------------|--------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| `vcs-facade.provisioning.enabled: true`                                        | service config                                   | Off by default.                                                                                                                         |
+| `vcs-facade.provisioning.commit-author.name` / `.email`                        | service config                                   | Required when enabled, or the service does not start.                                                                                   |
+| `vcs-facade.provisioning.max-content-size`                                     | service config                                   | Optional, default `50MB`.                                                                                                               |
+| `vcs-facade.vcs.services[].provisioning.token`, or `.username` and `.password` | secret store (vault), referenced from the config | Per VCS service. Without it every call for that service answers `403 TARGET_NOT_ALLOWED`.                                               |
+| `vcs-facade.vcs.services[].provisioning.allowed-groups`                        | service config                                   | Bitbucket project keys or Gitea organisations, case-insensitive. Empty allows nothing.                                                  |
+| `auth-server.url`, `auth-server.realm`                                         | service config                                   | Reached at startup.                                                                                                                     |
+| `octopus-security.roles.<ROLE>: [CREATE_REPOSITORIES]`                         | service config                                   | Which callers may provision.                                                                                                            |
+| Permissions of the provisioning credential                                     | VCS administration                               | See "Credential permissions" below.                                                                                                     |
+| Network                                                                        | infrastructure                                   | vcs-facade reaches the provider's base URL (Bitbucket base URL, Gitea `ROOT_URL`): the push goes to the clone URL the provider reports. |
+| Temporary disk                                                                 | infrastructure                                   | The upload (up to `max-content-size`) in `temp-dir`, and the commit being built (up to 10 × `max-content-size`) in `java.io.tmpdir`, per running create; both removed afterwards. |
+
+Credential permissions, per allowed project or organisation (from the Bitbucket Data Center and Gitea docs; the points
+marked "to verify" are not stated there and are not exercised by the functional tests, which use a username and
+password):
+
+- Bitbucket: the account needs project Admin or the project "Create repository" permission (project Write is not
+  enough). A project HTTP access token needs Project admin; the push sends a token as `Authorization: Bearer`, which
+  the docs describe for clones (to verify for pushes).
+- Gitea: the account is in the organisation's owner team, or in a team allowed to create repositories. A token needs
+  `write:organization` for the create call and `write:repository` for the push (to verify); the push sends it as the
+  basic-auth password with the user name `x-access-token` (to verify).

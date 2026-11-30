@@ -93,6 +93,7 @@ Read the state first, then:
 | What is there | Request has content | Result |
 |---|---|---|
 | Missing | – | create with description = marker; push if content → `201` |
+| Our marker, no commits, default branch reported and ≠ `branch` | – | `409 REPOSITORY_CONFLICT` |
 | Our marker, no commits | yes | push → `201` |
 | Our marker, no commits | no | `200` |
 | Our marker, commits, root trailer = marker | – | `200` |
@@ -101,6 +102,8 @@ Read the state first, then:
 | Any other description | – | `409 REPOSITORY_EXISTS` |
 
 - "Our marker" means the description equals the request's marker exactly.
+- Bitbucket cannot report the default branch of an empty repository; it then counts as unknown
+  and the create goes on.
 - Every `409` body carries the state that was found, so the caller can show it.
 - **Created, then the push fails**: `502 REPOSITORY_EMPTY`. The repository stays, empty and
   marked; a repeat pushes.
