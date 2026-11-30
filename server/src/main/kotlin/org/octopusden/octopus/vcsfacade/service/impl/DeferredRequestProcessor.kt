@@ -1,9 +1,9 @@
 package org.octopusden.octopus.vcsfacade.service.impl
 
+import org.octopusden.cloud.commons.deferred.result.core.DeferredResultManager
+import org.octopusden.cloud.commons.deferred.result.core.model.DeferredResult
+import org.octopusden.cloud.commons.deferred.result.core.model.DeferredResultStatus
 import org.octopusden.octopus.vcsfacade.config.JobConfig
-import org.octopusden.octopus.vcsfacade.deferred.result.core.DeferredResultManager
-import org.octopusden.octopus.vcsfacade.deferred.result.core.model.DeferredResult
-import org.octopusden.octopus.vcsfacade.deferred.result.core.model.DeferredResultStatus
 import org.octopusden.octopus.vcsfacade.exception.JobProcessingException
 import org.octopusden.octopus.vcsfacade.service.RequestProcessor
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty

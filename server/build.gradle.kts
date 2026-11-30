@@ -208,7 +208,8 @@ springBoot {
 
 dependencies {
     implementation(project(":common"))
-    implementation(project(":deferred-result"))
+    implementation("org.octopusden.octopus-cloud-commons:deferred-result:${properties["octopus-cloud-commons.version"]}")
+    implementation("org.redisson:redisson:${properties["redisson.version"]}")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-aop")
