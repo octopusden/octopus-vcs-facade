@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -85,6 +86,18 @@ class JGitContentPusherTest {
         assertEquals(FileMode.EXECUTABLE_FILE, files.getValue("bin/run.sh").first)
         assertEquals(FileMode.REGULAR_FILE, files.getValue("src/main/App.kt").first)
         assertEquals(FileMode.SYMLINK to "README.md", files.getValue("latest"))
+    }
+
+    @Test
+    fun `an identical second push is rejected as the branch exists and leaves the first commit`() {
+        val (remote, target) = bareRemote()
+        val fixed = JGitContentPusher("Provisioner", "provisioner@example.org", clock = { Instant.ofEpochSecond(1_700_000_000) })
+        val commitSpec = spec { file("a.txt", "same") }
+        fixed.push(target, commitSpec)
+        val first = Git.open(remote.toFile()).use { it.repository.resolve("refs/heads/develop") }
+        assertThrows(PushRejectedException::class.java) { fixed.push(target, commitSpec) }
+        val after = Git.open(remote.toFile()).use { it.repository.resolve("refs/heads/develop") }
+        assertEquals(first, after)
     }
 
     @Test

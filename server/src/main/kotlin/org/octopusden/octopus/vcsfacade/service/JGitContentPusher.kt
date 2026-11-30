@@ -19,6 +19,8 @@ import org.octopusden.octopus.vcsfacade.service.ZipContentEntry.Type
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * Builds the commit from the zip entries in a throw-away bare repository on disk, with no working tree, and
@@ -32,11 +34,13 @@ import java.nio.file.Path
  * never forced. The commit is pushed by its object id, so no local branch is created and the branch name is only
  * ever sent to the remote.
  *
+ * @param clock gives the time of the commit (UTC); the same content, message and second make the same commit id
  * @param workDirectory makes the directory the bare repository is created in
  */
 class JGitContentPusher(
     private val authorName: String,
     private val authorEmail: String,
+    private val clock: () -> Instant = Instant::now,
     private val workDirectory: () -> Path = { Files.createTempDirectory("provisioning-") },
 ) : ContentPusher {
     // JGit and the transports fail with several kinds of exception; none of them is a rejection by the remote.
@@ -96,7 +100,7 @@ class JGitContentPusher(
                 builder.add(dirCacheEntry)
             }
             builder.finish()
-            val person = PersonIdent(authorName, authorEmail)
+            val person = PersonIdent(authorName, authorEmail, clock(), ZoneOffset.UTC)
             val commitId = inserter.insert(
                 CommitBuilder().apply {
                     setTreeId(dirCache.writeTree(inserter))
@@ -150,6 +154,9 @@ class JGitContentPusher(
             RemoteRefUpdate.Status.REJECTED_NODELETE,
             RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED,
             RemoteRefUpdate.Status.REJECTED_OTHER_REASON,
+            // Two identical creates within a second build the same commit id; if the other push landed first, the
+            // branch exists and holds exactly this commit, which the caller settles as any taken branch.
+            RemoteRefUpdate.Status.UP_TO_DATE,
             -> throw PushRejectedException(detail)
             else -> throw PushFailedException("The push ended with status $detail")
         }

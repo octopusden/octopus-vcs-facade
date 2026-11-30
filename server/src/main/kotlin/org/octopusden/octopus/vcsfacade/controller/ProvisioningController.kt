@@ -234,8 +234,8 @@ class ProvisioningController(
         ),
         ApiResponse(
             responseCode = "502",
-            description = "REPOSITORY_EMPTY: the repository is there, empty and marked, but the content could not be pushed; " +
-                "a repeat pushes",
+            description = "REPOSITORY_EMPTY: the repository is there, empty and marked, but the content could not be " +
+                "pushed, or the push was refused and the repository is still empty; a repeat pushes",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
     )

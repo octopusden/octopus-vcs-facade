@@ -368,13 +368,31 @@ class RepositoryCreatorTest {
     }
 
     @Test
-    fun `a rejected push against a repository that stays empty is read 6 times with 5 pauses then a conflict`() {
+    fun `a rejected push against a repository that stays empty is read 6 times with 5 pauses then REPOSITORY_EMPTY`() {
         val provider = FakeProvider(empty())
-        pusher.failure = PushRejectedException("branch exists")
-        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        val rejected = PushRejectedException("hook declined")
+        pusher.failure = rejected
+        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
         assertEquals(1 + RepositoryCreator.MAX_STATE_READS, provider.reads, "the deciding read and then 6")
         assertEquals(List(5) { 500L }, pauses)
-        assertEquals(empty(), exception.state)
+        assertSame(rejected, exception.cause)
+    }
+
+    @Test
+    fun `a rejected push against a repository that shows commits without our trailer is a conflict`() {
+        val provider = FakeProvider(empty(), withCommits(root = null))
+        pusher.failure = PushRejectedException("branch exists")
+        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        assertEquals(withCommits(root = null), exception.state)
+    }
+
+    @Test
+    fun `a rejected push against a repository that vanished is a conflict with the missing state`() {
+        val provider = FakeProvider(empty(), missing)
+        pusher.failure = PushRejectedException("branch exists")
+        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        assertEquals(missing, exception.state)
+        assertTrue(pauses.isEmpty())
     }
 
     // a lost push

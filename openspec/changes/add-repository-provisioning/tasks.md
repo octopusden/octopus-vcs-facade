@@ -147,15 +147,15 @@ The change is archived after the third pull request is merged.
 
 ## 16. Functional tests (both providers)
 
-- [ ] 16.1 Create with content: `201`, description stored by the create call, one commit with
+- [x] 16.1 Create with content: `201`, description stored by the create call, one commit with
       the trailer, default branch as requested (use a non-default name such as `develop`, so a
       fallback to `master` or `main` fails the test), executable bit kept.
-- [ ] 16.2 Create without content: `201`, empty and marked, default branch as requested; a
+- [x] 16.2 Create without content: `201`, empty and marked, default branch as requested; a
       255-character marker is stored verbatim.
-- [ ] 16.3 Repeat after success → `200`, unchanged.
-- [ ] 16.4 Lost response: create the marked empty repository first, then create → `201` with
+- [x] 16.3 Repeat after success → `200`, unchanged.
+- [x] 16.4 Lost response: create the marked empty repository first, then create → `201` with
       the content.
-- [ ] 16.5 Foreign repository → `409 REPOSITORY_EXISTS`; marked repository with foreign content
+- [x] 16.5 Foreign repository → `409 REPOSITORY_EXISTS`; marked repository with foreign content
       → `409 REPOSITORY_CONFLICT`; nothing written in either.
 
 ## 17. Docs
