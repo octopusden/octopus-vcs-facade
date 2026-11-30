@@ -1,5 +1,6 @@
 package org.octopusden.octopus.vcsfacade.service
 
+import org.apache.commons.compress.archivers.zip.UnicodePathExtraField
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import java.io.ByteArrayOutputStream
@@ -36,9 +37,11 @@ class TestZips {
     fun rawName(
         name: ByteArray,
         content: String = "x",
+        unicodePath: UnicodePathExtraField? = null,
     ) = apply {
         zip.setEncoding(Charsets.ISO_8859_1.name())
         val entry = ZipArchiveEntry(String(name, Charsets.ISO_8859_1))
+        unicodePath?.let { entry.addExtraField(it) }
         entry.unixMode = REGULAR
         zip.putArchiveEntry(entry)
         zip.write(content.toByteArray())

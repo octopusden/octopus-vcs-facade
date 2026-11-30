@@ -1,5 +1,6 @@
 package org.octopusden.octopus.vcsfacade.service
 
+import org.apache.commons.compress.archivers.zip.UnicodePathExtraField
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -140,6 +141,27 @@ class ContentValidatorTest {
             },
         ).message!!
         assertTrue(both.contains("not valid UTF-8"), both)
+    }
+
+    @Test
+    fun `a legacy code page name is rejected, since its code page can't be told from the bytes`() {
+        // `café.txt` in CP437 (0x82 is é there, but it is another letter in CP866 or CP1252)
+        val cp437 = byteArrayOf(99, 97, 102, -126, 46, 116, 120, 116)
+        assertTrue(rejected(TestZips.zip { rawName(cp437) }).message!!.contains("not valid UTF-8"))
+    }
+
+    @Test
+    fun `a Unicode path field is trusted only when the library used it, and only when it is valid UTF-8`() {
+        val legacy = byteArrayOf(99, 97, 102, -126)
+        // A matching field supplies the name: accepted under it.
+        val good = UnicodePathExtraField("café", legacy)
+        assertEquals(listOf("café"), validator.validate(TestZips.zip { rawName(legacy, unicodePath = good) }).entries.map { it.path })
+        // A field whose CRC doesn't match the raw name is ignored, so the raw (non-UTF-8) name is judged.
+        val stale = UnicodePathExtraField("café", legacy).apply { nameCRC32 = 0 }
+        rejected(TestZips.zip { rawName(legacy, unicodePath = stale) })
+        // A matching field whose own bytes are not valid UTF-8.
+        val malformed = UnicodePathExtraField("café", legacy).apply { unicodeName = byteArrayOf(97, -1) }
+        rejected(TestZips.zip { rawName(legacy, unicodePath = malformed) })
     }
 
     @Test
