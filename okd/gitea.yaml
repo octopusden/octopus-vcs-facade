@@ -110,6 +110,6 @@ parameters:
 - description: Tag of gitea/gitea image
   name: GITEA_IMAGE_TAG
   required: true
-- description: Public root URL of gitea, as vcs-facade reaches it (with a trailing slash)
+- description: Public root URL of gitea, as vcs-facade reaches it (with a trailing slash); the functional tests set it, other users keep the former localhost value
   name: GITEA_ROOT_URL
-  required: true
+  value: http://localhost:3000/
