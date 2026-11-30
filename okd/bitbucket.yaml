@@ -221,6 +221,6 @@ parameters:
 - description: Tag of postgres image
   name: POSTGRES_IMAGE_TAG
   required: true
-- description: Base URL of bitbucket, as vcs-facade reaches it
+- description: Base URL of bitbucket, as vcs-facade reaches it; the functional tests set it, other users keep the former localhost value
   name: BITBUCKET_BASE_URL
-  required: true
+  value: http://localhost:7990
