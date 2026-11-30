@@ -153,6 +153,16 @@ class JGitContentPusherTest {
     }
 
     @Test
+    fun `a branch name that is not valid is refused before anything is pushed or created`() {
+        val (remote, target) = bareRemote()
+        listOf("../x", "a..b", "/x", "x.lock", "a b").forEach { branch ->
+            assertThrows(IllegalArgumentException::class.java) { trackingPusher().push(target, spec(branch = branch) { file("a.txt") }) }
+        }
+        assertTrue(workDirectories.isEmpty(), "no work directory is created")
+        Git.open(remote.toFile()).use { git -> assertTrue(git.branchList().call().isEmpty()) }
+    }
+
+    @Test
     fun `a push to a remote that cannot be reached fails`() {
         val missing = PushTarget(tmp.resolve("nowhere.git").toUri().toString(), auth)
         assertThrows(PushFailedException::class.java) { pusher.push(missing, spec { file("a.txt") }) }

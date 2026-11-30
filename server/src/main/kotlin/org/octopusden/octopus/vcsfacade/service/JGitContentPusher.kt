@@ -29,7 +29,8 @@ import java.nio.file.Path
  *
  * The commit has no parent, the configured author and committer, and the exact modes of the zip (regular,
  * executable, symlink). The push creates the branch and nothing else: the expected old value is none and it is
- * never forced.
+ * never forced. The commit is pushed by its object id, so no local branch is created and the branch name is only
+ * ever sent to the remote.
  *
  * @param workDirectory makes the directory the bare repository is created in
  */
@@ -44,6 +45,9 @@ class JGitContentPusher(
         target: PushTarget,
         commit: CommitSpec,
     ) {
+        // CreateRequestChecks rejects such names first; this keeps the class safe on its own.
+        val ref = Constants.R_HEADS + commit.branch
+        require(Repository.isValidRefName(ref)) { "The branch is not a valid branch name" }
         var directory: Path? = null
         try {
             directory = workDirectory()
@@ -55,9 +59,7 @@ class JGitContentPusher(
                 .use { git ->
                     val repository = git.repository
                     val commitId = writeCommit(repository, commit)
-                    val ref = Constants.R_HEADS + commit.branch
-                    repository.updateRef(ref).apply { setNewObjectId(commitId) }.update()
-                    pushTo(repository, target, ref)
+                    pushTo(repository, target, commitId, ref)
                 }
         } catch (e: PushRejectedException) {
             throw e
@@ -110,6 +112,7 @@ class JGitContentPusher(
     private fun pushTo(
         repository: Repository,
         target: PushTarget,
+        commitId: ObjectId,
         ref: String,
     ) {
         // The clone link may carry the user name of whoever asked the provider; the credential is sent as such.
@@ -126,7 +129,8 @@ class JGitContentPusher(
                 }
             }
             // Create-only: expect the branch not to exist, never force.
-            val update = RemoteRefUpdate(repository, ref, ref, false, null, ObjectId.zeroId())
+            // The source is the commit id (no source ref), so the branch name is never resolved against local refs.
+            val update = RemoteRefUpdate(repository, null, commitId, ref, false, null, ObjectId.zeroId())
             val result = transport.push(NullProgressMonitor.INSTANCE, listOf(update))
             log.debug("Push of a new branch ended with status {}", update.status)
             checkStatus(update, result.messages)
