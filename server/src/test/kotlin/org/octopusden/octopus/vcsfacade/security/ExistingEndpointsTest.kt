@@ -124,6 +124,7 @@ abstract class ExistingEndpointsTest {
             .perform(get("/rest/api/2/no-such-endpoint").accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.errorCode").value("OTHER"))
+            .andExpect(jsonPath("$.repositoryState").doesNotExist())
     }
 
     // The path exists for the repository read, so a PUT there is a wrong method rather than an unknown path.
