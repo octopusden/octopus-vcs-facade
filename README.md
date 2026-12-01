@@ -117,7 +117,7 @@ Errors:
 | 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
-| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused; a repeat pushes. Not for a failed push target lookup, which is `500`. |
+| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused, and it is still empty after the state was read again; a repeat pushes. Not for a failed push target lookup, which is `500`. |
 | 5xx    | The VCS could not be read, the create call of the VCS failed, the push target could not be determined, or the clone URL does not match `http-url`. This is never answered as "missing". |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
@@ -172,15 +172,18 @@ Nothing is forced, overwritten or deleted, in any path.
 
 If the answer is lost or the client times out, send the same request again.
 
-* `502 REPOSITORY_EMPTY`: the repository stays empty and marked. A repeat pushes. Only a failed push answers `502`:
+* `502 REPOSITORY_EMPTY`: the repository stays empty and marked, as the reads after a failed push showed. A repeat
+  pushes. Only a failed push answers `502`:
   a failure to look up the push target, or a clone URL that does not match `http-url`, answers `500`, since a repeat
   would not fix it.
 * A failed create call is followed by one read. If the repository is there now, the table above decides. If it is
   still missing, the VCS is asked whether the project or organisation exists: if not, the answer is
   `400 INVALID_REQUEST`; otherwise `500`, with the failed call as the cause. A provider's "not found" never answers
   `404`.
-* A rejected push (the branch was taken in the meantime) reads the state again, up to 6 times 500 ms apart while the
-  repository looks empty, and answers by what it finds, writing nothing more:
+* A failed push, rejected (the branch was taken in the meantime) or lost on the way, reads the state again, up to 6
+  times 500 ms apart while the repository looks empty, and answers by what it finds, writing nothing more. A push
+  whose acknowledgement was lost, but whose commit is there, therefore answers `200`. If the reads fail too, the answer
+  is `502` with the push failure as its cause:
 
   | State after the reads                                          | Result                      |
   |----------------------------------------------------------------|-----------------------------|
@@ -233,16 +236,18 @@ Conflict (`409`):
 }
 ```
 
-The fixed messages of the `409` and `502` answers (the `502` message also covers a push the server refused while the
-repository stayed empty):
+The fixed messages of the `409` and `502` answers (the `502` message also covers a push that failed or was refused while
+the repository stayed empty):
 
 | Code                  | Message                                                                                         |
 |-----------------------|-------------------------------------------------------------------------------------------------|
 | `REPOSITORY_EXISTS`   | The repository exists and does not carry the request's marker                                   |
 | `REPOSITORY_CONFLICT` | The push was rejected and the repository is no longer there                                     |
+| `REPOSITORY_CONFLICT` | The push failed and the repository is no longer there                                           |
 | `REPOSITORY_CONFLICT` | The repository's default branch is not the requested branch                                     |
 | `REPOSITORY_CONFLICT` | The repository holds content that does not carry the request's marker                           |
 | `REPOSITORY_CONFLICT` | The push was rejected and the repository holds content that does not carry the request's marker |
+| `REPOSITORY_CONFLICT` | The push failed and the repository holds content that does not carry the request's marker       |
 | `REPOSITORY_EMPTY`    | The repository is there, empty and marked, but its content could not be pushed                  |
 
 ### Deployment checklist
