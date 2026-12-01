@@ -22,6 +22,11 @@ interface ProvisioningProvider {
         defaultBranch: String,
     )
 
+    /**
+     * Whether the Bitbucket project or Gitea organisation exists; any failure of the check propagates.
+     */
+    fun groupExists(group: String): Boolean
+
     fun pushTarget(
         group: String,
         repository: String,
@@ -45,6 +50,8 @@ class VcsServiceProvisioningProvider(
         description: String,
         defaultBranch: String,
     ) = service.createRepository(group, repository, description, defaultBranch)
+
+    override fun groupExists(group: String) = service.groupExists(group)
 
     override fun pushTarget(
         group: String,

@@ -3,6 +3,7 @@ package org.octopusden.octopus.vcsfacade.service
 import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
+import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryEmptyException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
@@ -60,7 +61,8 @@ class RepositoryCreator(
 
     /**
      * The provider refused the create, perhaps because the repository appeared meanwhile. Look once more: if it is
-     * there now, decide from it as from any existing repository, otherwise the failure is the answer.
+     * there now, decide from it as from any existing repository, otherwise the failure is explained by whether the
+     * group is there (see [failMissing]).
      */
     @Suppress("TooGenericExceptionCaught")
     private fun settleRace(
@@ -73,10 +75,9 @@ class RepositoryCreator(
         val raced = try {
             provider.getRepositoryState(group, repository)
         } catch (readFailure: Exception) {
-            failure.addSuppressed(readFailure)
-            throw failure
+            throw couldNotCreate(failure).also { it.addSuppressed(readFailure) }
         }
-        if (raced.status == RepositoryStatus.MISSING) throw failure
+        if (raced.status == RepositoryStatus.MISSING) failMissing(provider, group, failure)
         return settle(provider, group, repository, request, raced)
     }
 
@@ -91,10 +92,7 @@ class RepositoryCreator(
         state: RepositoryState,
     ): CreateRepositoryResult =
         when {
-            state.marker != request.marker -> throw RepositoryExistsException(
-                "The repository exists and does not carry the request's marker",
-                state,
-            )
+            state.marker != request.marker -> throw RepositoryExistsException(EXISTS_MESSAGE, state)
             !state.hasCommits -> settleEmpty(provider, group, repository, request, state)
             request.content == null || isOurs(state, request) -> CreateRepositoryResult(created = false, state = state)
             else -> throw RepositoryConflictException(
@@ -144,8 +142,9 @@ class RepositoryCreator(
     )
 
     /**
-     * Pushes the content as the one root commit and answers `201`. Looking up the target and pushing fail with
-     * whatever the provider and the transport throw; all of it but a rejection leaves the repository empty.
+     * Pushes the content as the one root commit and answers `201`. The push target is looked up first, and its
+     * failures propagate as they are (a repeat would not fix them). The push fails with whatever the transport
+     * throws; all of it but a rejection leaves the repository empty.
      */
     @Suppress("TooGenericExceptionCaught")
     private fun push(
@@ -156,8 +155,9 @@ class RepositoryCreator(
         content: ValidatedZip,
     ): CreateRepositoryResult {
         val commit = CommitSpec(request.branch, ProvisioningMarker.commitMessage(request.commitMessage, request.marker), content)
+        val target = pushTargetOf(provider, group, repository)
         try {
-            pusher.push(provider.pushTarget(group, repository), commit)
+            pusher.push(target, commit)
         } catch (rejected: PushRejectedException) {
             // The branch was taken in the meantime: ours finished by another request, or someone else's.
             return settleRejected(provider, group, repository, request, rejected)
@@ -176,16 +176,21 @@ class RepositoryCreator(
         rejected: PushRejectedException,
     ): CreateRepositoryResult {
         val now = settledState(provider, group, repository)
-        if (now.marker == request.marker && isOurs(now, request)) return CreateRepositoryResult(created = false, state = now)
+        val ours = now.status == RepositoryStatus.PRESENT && now.marker == request.marker
+        if (ours && isOurs(now, request)) return CreateRepositoryResult(created = false, state = now)
         // Any refusal by the server ends here, a hook's included: if the repository is still empty after the reads,
         // nothing foreign is there and the push is what failed.
-        if (now.status == RepositoryStatus.PRESENT && now.marker == request.marker && !now.hasCommits) {
-            throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(rejected) }
+        if (ours && !now.hasCommits) throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(rejected) }
+        val conflict = when {
+            now.status == RepositoryStatus.MISSING ->
+                RepositoryConflictException("The push was rejected and the repository is no longer there", now)
+            !ours -> RepositoryExistsException(EXISTS_MESSAGE, now)
+            else -> RepositoryConflictException(
+                "The push was rejected and the repository holds content that does not carry the request's marker",
+                now,
+            )
         }
-        throw RepositoryConflictException(
-            "The push was rejected and the repository holds content that does not carry the request's marker",
-            now,
-        ).also { it.addSuppressed(rejected) }
+        throw conflict.also { it.addSuppressed(rejected) }
     }
 
     /**
@@ -207,8 +212,51 @@ class RepositoryCreator(
     }
 
     companion object {
+        private const val EXISTS_MESSAGE = "The repository exists and does not carry the request's marker"
         private const val EMPTY_MESSAGE = "The repository is there, empty and marked, but its content could not be pushed"
         const val MAX_STATE_READS = 6
         const val STATE_READ_PAUSE_MILLIS = 500L
     }
 }
+
+/**
+ * The create failed and the repository is still missing: say why. A group that is not there is the caller's
+ * request (400). Otherwise the failure is the provider's; it is wrapped so that a provider's "not found" never
+ * answers 404, which clients read as "the repository does not exist".
+ */
+@Suppress("TooGenericExceptionCaught")
+private fun failMissing(
+    provider: ProvisioningProvider,
+    group: String,
+    failure: Exception,
+): Nothing {
+    val groupExists = try {
+        provider.groupExists(group)
+    } catch (e: Exception) {
+        failure.addSuppressed(e)
+        true
+    }
+    if (!groupExists) throw InvalidRequestException("The project or organisation of the repository does not exist")
+    throw couldNotCreate(failure)
+}
+
+private fun couldNotCreate(failure: Exception) = IllegalStateException("The repository could not be created", failure)
+
+/**
+ * The target of the push. Failures of the lookup are not push failures; they propagate, wrapped unless they
+ * already are an [IllegalStateException] (a fixed message of ours), so that a provider's "not found" cannot
+ * answer 404.
+ */
+@Suppress("TooGenericExceptionCaught", "RethrowCaughtException")
+private fun pushTargetOf(
+    provider: ProvisioningProvider,
+    group: String,
+    repository: String,
+): PushTarget =
+    try {
+        provider.pushTarget(group, repository)
+    } catch (e: IllegalStateException) {
+        throw e
+    } catch (e: Exception) {
+        throw IllegalStateException("The push target of the repository could not be determined", e)
+    }
