@@ -47,7 +47,7 @@
 
 **Existing API unchanged**
 - Existing endpoints keep their paths, behaviour and lack of authentication.
-- One fix applies to the whole API: a path nothing is mapped to answers `404 NOT_FOUND` and an
+- One fix applies to the whole API: a path nothing is mapped to answers `404` with error code `OTHER` and an
   unsupported method answers `405`, where both answered `500` before. A switched-off endpoint
   has to look absent, not broken.
 

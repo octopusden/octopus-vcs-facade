@@ -118,7 +118,7 @@ abstract class ExistingEndpointsTest {
         mvc
             .perform(get("/rest/api/2/no-such-endpoint").accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isNotFound)
-            .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"))
+            .andExpect(jsonPath("$.errorCode").value("OTHER"))
     }
 
     // The path exists for the repository read, so a POST there is a wrong method rather than an unknown path.
