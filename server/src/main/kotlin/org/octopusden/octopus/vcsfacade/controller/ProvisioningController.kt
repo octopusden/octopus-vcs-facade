@@ -134,8 +134,8 @@ class ProvisioningController(
             "project or organisation answers 400 INVALID_REQUEST. Whatever the push target lookup, the clone URL check or " +
             "the create call of the VCS fails with answers 500, and only a failed push answers 502. The push does not " +
             "follow HTTP redirects, and it goes only to a clone URL whose scheme, host and port are those of the VCS " +
-            "service's configured http-url; otherwise nothing is sent and the answer is 500. After a rejected push " +
-            "(the branch was taken in the meantime) the state is read again: the first commit carries this marker: 200; " +
+            "service's configured http-url; otherwise nothing is sent and the answer is 500. After a failed push, " +
+            "rejected or lost, the state is read again: the first commit carries this marker: 200; " +
             "still empty and marked: 502; another description: 409 REPOSITORY_EXISTS; the repository is gone or holds " +
             "other content: 409 REPOSITORY_CONFLICT. A repeat with the same marker but other content answers 200 " +
             "without pushing, since only the marker of the first commit is compared, and the branch is compared only " +
@@ -219,8 +219,9 @@ class ProvisioningController(
         ApiResponse(
             responseCode = "502",
             description = "REPOSITORY_EMPTY: the repository is there, empty and marked, but the content could not be " +
-                "pushed (not the push target lookup, which answers 500), or the push was refused and the repository is still " +
-                "empty; a repeat pushes",
+                "pushed (not the push target lookup, which answers 500). A failed push, refused or lost, is settled by " +
+                "reading the state like a rejected one (a lost acknowledgement answers 200); 502 means the repository is " +
+                "still empty after the reads; a repeat pushes",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
     )

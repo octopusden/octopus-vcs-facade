@@ -143,8 +143,9 @@ class RepositoryCreator(
 
     /**
      * Pushes the content as the one root commit and answers `201`. The push target is looked up first, and its
-     * failures propagate as they are (a repeat would not fix them). The push fails with whatever the transport
-     * throws; all of it but a rejection leaves the repository empty.
+     * failures propagate as they are (a repeat would not fix them). A push that fails, be it rejected or lost on
+     * the way (perhaps after the provider took it, with only the acknowledgement missing), is settled from what
+     * the VCS holds (see [settleFailedPush]).
      */
     @Suppress("TooGenericExceptionCaught")
     private fun push(
@@ -158,43 +159,36 @@ class RepositoryCreator(
         val target = pushTargetOf(provider, group, repository)
         try {
             pusher.push(target, commit)
-        } catch (rejected: PushRejectedException) {
-            // The branch was taken in the meantime: ours finished by another request, or someone else's.
-            return settleRejected(provider, group, repository, request, rejected)
         } catch (failed: Exception) {
-            // Whatever the cause, the repository stays as it is, empty and marked; a repeat pushes.
-            throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(failed) }
+            return settleFailedPush(provider, group, repository, request, failed)
         }
         return pushed(request, hasCommits = true)
     }
 
-    private fun settleRejected(
+    /**
+     * The push failed. A rejection means the branch was taken in the meantime (ours finished by another request,
+     * or someone else's); any other failure may have left the commit there all the same. So the state is read, and
+     * decides: our commit is a `200`, someone else's content or description a `409`, and a repository still empty
+     * after the reads is the push's failure (`502`). If the reads fail too, the push failure is what is reported.
+     */
+    private fun settleFailedPush(
         provider: ProvisioningProvider,
         group: String,
         repository: String,
         request: CreateRequest,
-        rejected: PushRejectedException,
+        failure: Exception,
     ): CreateRepositoryResult {
-        val now = settledState(provider, group, repository)
+        val now = readAfter(failure) { settledState(provider, group, repository) }
         val ours = now.status == RepositoryStatus.PRESENT && now.marker == request.marker
         if (ours && isOurs(now, request)) return CreateRepositoryResult(created = false, state = now)
-        // Any refusal by the server ends here, a hook's included: if the repository is still empty after the reads,
+        // Any failure ends here, a hook's refusal included: if the repository is still empty after the reads,
         // nothing foreign is there and the push is what failed.
-        if (ours && !now.hasCommits) throw RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(rejected) }
-        val conflict = when {
-            now.status == RepositoryStatus.MISSING ->
-                RepositoryConflictException("The push was rejected and the repository is no longer there", now)
-            !ours -> RepositoryExistsException(EXISTS_MESSAGE, now)
-            else -> RepositoryConflictException(
-                "The push was rejected and the repository holds content that does not carry the request's marker",
-                now,
-            )
-        }
-        throw conflict.also { it.addSuppressed(rejected) }
+        if (ours && !now.hasCommits) throw emptyAfter(failure)
+        throw conflictAfter(failure, now, ours)
     }
 
     /**
-     * The state after a push was refused because the branch exists. The provider may still show the repository as
+     * The state after a push failed. The provider may still show the repository as
      * empty for a moment, so an empty answer is read again a few times before it is believed.
      */
     private fun settledState(
@@ -212,8 +206,6 @@ class RepositoryCreator(
     }
 
     companion object {
-        private const val EXISTS_MESSAGE = "The repository exists and does not carry the request's marker"
-        private const val EMPTY_MESSAGE = "The repository is there, empty and marked, but its content could not be pushed"
         const val MAX_STATE_READS = 6
         const val STATE_READ_PAUSE_MILLIS = 500L
     }
@@ -260,3 +252,41 @@ private fun pushTargetOf(
     } catch (e: Exception) {
         throw IllegalStateException("The push target of the repository could not be determined", e)
     }
+
+private const val EXISTS_MESSAGE = "The repository exists and does not carry the request's marker"
+private const val EMPTY_MESSAGE = "The repository is there, empty and marked, but its content could not be pushed"
+
+private fun emptyAfter(failure: Exception) = RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(failure) }
+
+/**
+ * Reads the state after a failed push. A failure of the read does not replace the push failure: that stays the
+ * cause of the answer, with the read failure suppressed.
+ */
+@Suppress("TooGenericExceptionCaught")
+private fun readAfter(
+    failure: Exception,
+    read: () -> RepositoryState,
+): RepositoryState =
+    try {
+        read()
+    } catch (readFailure: Exception) {
+        throw emptyAfter(failure).also { it.addSuppressed(readFailure) }
+    }
+
+private fun conflictAfter(
+    failure: Exception,
+    now: RepositoryState,
+    ours: Boolean,
+): RuntimeException {
+    val outcome = if (failure is PushRejectedException) "was rejected" else "failed"
+    val conflict = when {
+        now.status == RepositoryStatus.MISSING ->
+            RepositoryConflictException("The push $outcome and the repository is no longer there", now)
+        !ours -> RepositoryExistsException(EXISTS_MESSAGE, now)
+        else -> RepositoryConflictException(
+            "The push $outcome and the repository holds content that does not carry the request's marker",
+            now,
+        )
+    }
+    return conflict.also { it.addSuppressed(failure) }
+}

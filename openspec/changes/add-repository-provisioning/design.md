@@ -102,8 +102,9 @@ Read the state first, then:
 - Bitbucket cannot report the default branch of an empty repository; it then counts as unknown
   and the create goes on.
 - Every `409` body carries the state that was found, so the caller can show it.
-- **Created, then the push fails**: `502 REPOSITORY_EMPTY`. The repository stays, empty and
-  marked; a repeat pushes.
+- **Created, then the push fails**: the state is read as after a rejected push (see Races); only a
+  repository still empty and marked after the reads answers `502 REPOSITORY_EMPTY`. It stays as it
+  is; a repeat pushes.
 - **Races** are settled by reading again, never by rolling back:
   - the provider's create call fails → read again once. If the repository is there now, decide
     from the table; if it is still missing, ask the provider whether the project or organisation
@@ -111,11 +112,14 @@ Read the state first, then:
     failure wrapped as the cause, so that a provider's "not found" never answers `404`. Neither
     client reports the HTTP status of a failed create, so "already exists" cannot be told from
     other failures by the error itself;
-  - the push is a create-only ref update (expected old value: none) and never forced; when it is
-    rejected, read again and decide by the state, writing nothing more: our trailer on the root →
+  - the push is a create-only ref update (expected old value: none) and never forced; when it
+    fails, rejected or not, read again and decide by the state, writing nothing more. A failure
+    that is not a rejection may still have left the commit there (the provider took the push and
+    only the acknowledgement was lost), so it is settled the same way; if the reads fail too, the
+    push failure is the cause reported (`502`) and the read failure is suppressed. Our trailer on the root →
     `200`; our marker, still empty → `502 REPOSITORY_EMPTY`; another description → `409
-    REPOSITORY_EXISTS`; missing → `409 REPOSITORY_CONFLICT` ("the push was rejected and the
-    repository is no longer there"); otherwise → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
+    REPOSITORY_EXISTS`; missing → `409 REPOSITORY_CONFLICT` ("the push was rejected, or failed, and
+    the repository is no longer there"); otherwise → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
     moment build the same commit; the push that finds it already there counts as rejected and ends at `200`.
 - **The state after a push is the one the push made, not read back.** Gitea acknowledges a push
   but goes on reporting the repository as empty for up to about a second. So a `201` after a
@@ -265,9 +269,10 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 | Push target lookup failed, clone URL does not match `http-url`, provider create call failed | 500 | `OTHER` |
 | Not ours | 409 | `REPOSITORY_EXISTS` |
 | Ours, content not ours | 409 | `REPOSITORY_CONFLICT` |
-| Created, push lost | 502 | `REPOSITORY_EMPTY` |
-| Push rejected, repository now described by someone else | 409 | `REPOSITORY_EXISTS` |
-| Push rejected, repository gone | 409 | `REPOSITORY_CONFLICT` |
+| Created, push failed, repository still empty after the reads | 502 | `REPOSITORY_EMPTY` |
+| Push failed, first commit is ours (acknowledgement lost) | 200 | |
+| Push rejected or failed, repository now described by someone else | 409 | `REPOSITORY_EXISTS` |
+| Push rejected or failed, repository gone | 409 | `REPOSITORY_CONFLICT` |
 | Provider read failed | 5xx | `OTHER` |
 
 ### D9. Functional tests

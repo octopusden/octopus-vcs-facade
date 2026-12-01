@@ -471,31 +471,100 @@ class RepositoryCreatorTest {
         }
     }
 
-    // a lost push
+    // a push that failed otherwise than by rejection
 
     @Test
-    fun `a push that fails after the create is REPOSITORY_EMPTY with no further writes`() {
-        val provider = FakeProvider(missing)
-        pusher.failure = PushFailedException("connection reset")
-        assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+    fun `a push that fails after the create is REPOSITORY_EMPTY after the reads with no further writes`() {
+        val provider = FakeProvider(missing, empty())
+        val failure = PushFailedException("connection reset")
+        pusher.failure = failure
+        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        assertSame(failure, exception.cause)
         assertEquals(1, provider.creates.size)
         assertEquals(1, pusher.pushes.size)
-        assertEquals(1, provider.reads)
+        assertEquals(1 + RepositoryCreator.MAX_STATE_READS, provider.reads, "the deciding read and then 6")
+        assertEquals(List(5) { 500L }, pauses)
     }
 
     @Test
     fun `a push that fails on a repository found ours and empty is REPOSITORY_EMPTY too`() {
         val provider = FakeProvider(empty())
-        pusher.failure = PushFailedException("connection reset")
-        assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        val failure = PushFailedException("connection reset")
+        pusher.failure = failure
+        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        assertSame(failure, exception.cause)
         assertTrue(provider.creates.isEmpty())
     }
 
     @Test
     fun `an unexpected failure of the push is REPOSITORY_EMPTY too`() {
+        val provider = FakeProvider(missing, empty())
+        val failure = IllegalStateException("surprise")
+        pusher.failure = failure
+        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        assertSame(failure, exception.cause)
+    }
+
+    @Test
+    fun `a push that fails but whose commit the state shows is 200 and not created`() {
+        val provider = FakeProvider(missing, withCommits(root = "m1"))
+        pusher.failure = PushFailedException("acknowledgement lost")
+        val result = create(provider)
+        assertFalse(result.created)
+        assertEquals(withCommits(root = "m1"), result.state)
+        assertEquals(1, provider.creates.size)
+        assertEquals(1, pusher.pushes.size)
+        assertTrue(pauses.isEmpty())
+    }
+
+    @Test
+    fun `a push that fails and whose commit shows only after a re-read is 200`() {
+        val provider = FakeProvider(empty(), empty(), withCommits(root = "m1"))
+        pusher.failure = PushFailedException("acknowledgement lost")
+        val result = create(provider)
+        assertFalse(result.created)
+        assertEquals(listOf(500L), pauses)
+    }
+
+    @Test
+    fun `a push that fails and reads that fail is REPOSITORY_EMPTY with the push failure as cause and the read failure suppressed`() {
         val provider = FakeProvider(missing)
-        pusher.failure = IllegalStateException("surprise")
-        assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        val failure = PushFailedException("connection reset")
+        val readFailure = IllegalStateException("read down")
+        pusher.failure = failure
+        provider.failReadNumber = 2
+        provider.readFailure = readFailure
+        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        assertSame(failure, exception.cause)
+        assertEquals(listOf<Throwable>(readFailure), exception.suppressed.toList())
+    }
+
+    @Test
+    fun `a push that fails against foreign content is a conflict with the failure suppressed`() {
+        val provider = FakeProvider(empty(), withCommits(root = "someone else"))
+        val failure = PushFailedException("connection reset")
+        pusher.failure = failure
+        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        assertEquals(withCommits(root = "someone else"), exception.state)
+        assertEquals(listOf<Throwable>(failure), exception.suppressed.toList())
+    }
+
+    @Test
+    fun `a push that fails against a repository that vanished is a conflict`() {
+        val provider = FakeProvider(empty(), missing)
+        pusher.failure = PushFailedException("connection reset")
+        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        assertEquals(missing, exception.state)
+        assertEquals("The push failed and the repository is no longer there", exception.message)
+    }
+
+    @Test
+    fun `a push that fails against a repository now described by someone else is exists`() {
+        val state = empty(marker = "other")
+        val provider = FakeProvider(empty(), state)
+        pusher.failure = PushFailedException("connection reset")
+        val exception = assertThrows(RepositoryExistsException::class.java) { create(provider) }
+        assertEquals(state, exception.state)
     }
 
     @Test
