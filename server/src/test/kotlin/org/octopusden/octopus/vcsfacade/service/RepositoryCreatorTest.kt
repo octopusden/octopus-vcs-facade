@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test
 import org.octopusden.octopus.vcsfacade.client.common.dto.CreateRepositoryResult
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
+import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
+import org.octopusden.octopus.vcsfacade.client.common.exception.NotFoundException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryEmptyException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
@@ -45,6 +47,9 @@ class RepositoryCreatorTest {
         val creates = mutableListOf<Pair<String, String>>()
         var createFailure: RuntimeException? = null
         var pushTargetFailure: RuntimeException? = null
+        var groupExists = true
+        var groupFailure: RuntimeException? = null
+        var groupChecks = 0
 
         /** Read number [n] (from 1) throws instead of answering. */
         var failReadNumber: Int? = null
@@ -67,6 +72,12 @@ class RepositoryCreatorTest {
         ) {
             creates += description to defaultBranch
             createFailure?.let { throw it }
+        }
+
+        override fun groupExists(group: String): Boolean {
+            groupChecks++
+            groupFailure?.let { throw it }
+            return groupExists
         }
 
         override fun pushTarget(
@@ -311,27 +322,60 @@ class RepositoryCreatorTest {
     }
 
     @Test
-    fun `a create that fails while the repository is still missing rethrows the original`() {
+    fun `a create that fails while the repository is still missing and the group is there is a failure with the original as cause`() {
         val provider = FakeProvider(missing)
         val failure = IllegalStateException("provider down")
         provider.createFailure = failure
         val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
-        assertSame(failure, thrown)
+        assertEquals("The repository could not be created", thrown.message)
+        assertSame(failure, thrown.cause)
         assertEquals(1, provider.creates.size, "the create is tried once, not in a loop")
         assertEquals(2, provider.reads, "one read before, one after the failed create")
+        assertEquals(1, provider.groupChecks)
         assertTrue(pusher.pushes.isEmpty())
     }
 
     @Test
-    fun `a create that fails and a re-read that fails rethrows the original with the read failure suppressed`() {
+    fun `a provider not found of the create never escapes when the group is there`() {
         val provider = FakeProvider(missing)
-        val failure = IllegalStateException("provider down")
+        val failure = NotFoundException("repository not found")
+        provider.createFailure = failure
+        val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertSame(failure, thrown.cause)
+    }
+
+    @Test
+    fun `a create that fails while the group is missing is an invalid request and never a not found`() {
+        val provider = FakeProvider(missing)
+        provider.createFailure = NotFoundException("project not found")
+        provider.groupExists = false
+        val thrown = assertThrows(InvalidRequestException::class.java) { create(provider) }
+        assertEquals("The project or organisation of the repository does not exist", thrown.message)
+        assertTrue(pusher.pushes.isEmpty())
+    }
+
+    @Test
+    fun `a create that fails and a group check that fails is a failure with the original as cause and the check suppressed`() {
+        val provider = FakeProvider(missing)
+        val failure = NotFoundException("project not found")
+        val groupFailure = IllegalStateException("group check down")
+        provider.createFailure = failure
+        provider.groupFailure = groupFailure
+        val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertSame(failure, thrown.cause)
+        assertEquals(listOf<Throwable>(groupFailure), failure.suppressed.toList())
+    }
+
+    @Test
+    fun `a create that fails and a re-read that fails is a failure with the original as cause and the read failure suppressed`() {
+        val provider = FakeProvider(missing)
+        val failure = NotFoundException("project not found")
         val readFailure = IllegalStateException("read down")
         provider.createFailure = failure
         provider.failReadNumber = 2
         provider.readFailure = readFailure
         val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
-        assertSame(failure, thrown)
+        assertSame(failure, thrown.cause)
         assertEquals(listOf<Throwable>(readFailure), thrown.suppressed.toList())
         assertTrue(pusher.pushes.isEmpty())
     }
@@ -392,7 +436,39 @@ class RepositoryCreatorTest {
         pusher.failure = PushRejectedException("branch exists")
         val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
         assertEquals(missing, exception.state)
+        assertEquals("The push was rejected and the repository is no longer there", exception.message)
         assertTrue(pauses.isEmpty())
+    }
+
+    @Test
+    fun `a rejected push against a repository now described by someone else is exists carrying the state`() {
+        val state = withCommits(marker = "other", root = "other")
+        val provider = FakeProvider(empty(), state)
+        pusher.failure = PushRejectedException("branch exists")
+        val exception = assertThrows(RepositoryExistsException::class.java) { create(provider) }
+        assertEquals(state, exception.state)
+        assertEquals("The repository exists and does not carry the request's marker", exception.message)
+    }
+
+    @Test
+    fun `a rejected push against an empty repository now described by someone else is exists without further reads`() {
+        val state = empty(marker = "other")
+        val provider = FakeProvider(empty(), state)
+        pusher.failure = PushRejectedException("branch exists")
+        val exception = assertThrows(RepositoryExistsException::class.java) { create(provider) }
+        assertEquals(state, exception.state)
+    }
+
+    @Test
+    fun `a rejected push writes nothing more in any case`() {
+        listOf(withCommits(root = "m1"), withCommits(root = null), missing, withCommits(marker = "o", root = "o")).forEach {
+            val provider = FakeProvider(empty(), it)
+            pusher.failure = PushRejectedException("branch exists")
+            pusher.pushes.clear()
+            runCatching { create(provider) }
+            assertTrue(provider.creates.isEmpty())
+            assertEquals(1, pusher.pushes.size)
+        }
     }
 
     // a lost push
@@ -423,11 +499,23 @@ class RepositoryCreatorTest {
     }
 
     @Test
-    fun `a push target that cannot be had after the create is REPOSITORY_EMPTY and nothing is pushed`() {
+    fun `a push target that cannot be had after the create fails as it is and nothing is pushed`() {
         val provider = FakeProvider(missing)
-        provider.pushTargetFailure = IllegalStateException("no clone url")
-        assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        val failure = IllegalStateException("no clone url")
+        provider.pushTargetFailure = failure
+        val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertSame(failure, thrown)
         assertEquals(1, provider.creates.size)
+        assertTrue(pusher.pushes.isEmpty())
+    }
+
+    @Test
+    fun `a provider not found while the push target is looked up is wrapped and never escapes`() {
+        val provider = FakeProvider(empty())
+        val failure = NotFoundException("repository not found")
+        provider.pushTargetFailure = failure
+        val thrown = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertSame(failure, thrown.cause)
         assertTrue(pusher.pushes.isEmpty())
     }
 
