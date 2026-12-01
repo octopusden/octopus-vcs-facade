@@ -10,4 +10,10 @@ interface VcsFacadeClientParametersProvider {
      * Only the repository provisioning endpoints need one.
      */
     fun getBearerToken(): String? = null
+
+    /**
+     * The read timeout of the repository create, in milliseconds: it covers a push of the largest content, which the
+     * server finishes before it answers. The create is never retried.
+     */
+    fun getCreateTimeoutInMillis(): Int = 600_000
 }

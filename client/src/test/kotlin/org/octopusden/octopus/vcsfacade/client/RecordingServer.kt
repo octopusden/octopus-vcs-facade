@@ -18,6 +18,7 @@ class RecordingServer : AutoCloseable {
     var status = 200
     var responseBody = "{}"
     var responseContentType = "application/json"
+    var delayMillis = 0L
     val requests = mutableListOf<Request>()
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).also { server ->
@@ -30,6 +31,7 @@ class RecordingServer : AutoCloseable {
                 headers,
                 exchange.requestBody.readBytes(),
             )
+            if (delayMillis > 0) Thread.sleep(delayMillis)
             val bytes = responseBody.toByteArray()
             exchange.responseHeaders.add("Content-Type", responseContentType)
             exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
