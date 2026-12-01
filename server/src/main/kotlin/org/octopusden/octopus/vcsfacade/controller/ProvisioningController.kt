@@ -136,9 +136,10 @@ class ProvisioningController(
             "follow HTTP redirects, and it goes only to a clone URL whose scheme, host and port are those of the VCS " +
             "service's configured http-url; otherwise nothing is sent and the answer is 500. After a failed push, " +
             "rejected or lost, the state is read again: the first commit carries this marker: 200; " +
-            "still empty and marked: 502; another description: 409 REPOSITORY_EXISTS; the repository is gone or holds " +
-            "other content: 409 REPOSITORY_CONFLICT. A repeat with the same marker but other content answers 200 " +
-            "without pushing, since only the marker of the first commit is compared, and the branch is compared only " +
+            "still empty and marked: 502; the state cannot be read: 500; another description: 409 REPOSITORY_EXISTS; " +
+            "the repository is gone or holds other content: 409 REPOSITORY_CONFLICT. " +
+            "A repeat with the same marker but other content answers 200 without pushing, " +
+            "since only the marker of the first commit is compared, and the branch is compared only " +
             "while the repository is empty. Nothing is ever forced, overwritten or deleted. The call is safe to repeat: " +
             "after a lost answer or a client timeout, send the same request again. It is synchronous, with no 202 " +
             "and no polling, so the client timeout must cover " +
@@ -213,7 +214,8 @@ class ProvisioningController(
             responseCode = "500",
             description = "OTHER: the VCS could not be read, its create call failed and the repository is still missing " +
                 "(the project or organisation exists), the push target could not be determined, or the clone URL the " +
-                "VCS reports does not match its configured URL (nothing was sent)",
+                "VCS reports does not match its configured URL (nothing was sent), or the push failed and the state " +
+                "could not be read afterwards (the state is unknown; the caller may repeat)",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(

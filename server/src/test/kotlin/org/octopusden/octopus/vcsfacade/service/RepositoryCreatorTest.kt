@@ -527,15 +527,30 @@ class RepositoryCreatorTest {
     }
 
     @Test
-    fun `a push that fails and reads that fail is REPOSITORY_EMPTY with the push failure as cause and the read failure suppressed`() {
+    fun `a push that fails and reads that fail is a failure with the push failure as cause and the read failure suppressed`() {
         val provider = FakeProvider(missing)
         val failure = PushFailedException("connection reset")
         val readFailure = IllegalStateException("read down")
         pusher.failure = failure
         provider.failReadNumber = 2
         provider.readFailure = readFailure
-        val exception = assertThrows(RepositoryEmptyException::class.java) { create(provider) }
+        val exception = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertEquals("The push failed and the state of the repository could not be read", exception.message)
         assertSame(failure, exception.cause)
+        assertEquals(listOf<Throwable>(readFailure), exception.suppressed.toList())
+    }
+
+    @Test
+    fun `a rejected push and reads that fail is a failure with the rejection as cause and the read failure suppressed`() {
+        val provider = FakeProvider(empty())
+        val rejected = PushRejectedException("hook declined")
+        val readFailure = NotFoundException("repository not found")
+        pusher.failure = rejected
+        provider.failReadNumber = 2
+        provider.readFailure = readFailure
+        val exception = assertThrows(IllegalStateException::class.java) { create(provider) }
+        assertEquals("The push was rejected and the state of the repository could not be read", exception.message)
+        assertSame(rejected, exception.cause)
         assertEquals(listOf<Throwable>(readFailure), exception.suppressed.toList())
     }
 
