@@ -19,10 +19,10 @@ import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentEx
 import org.octopusden.octopus.vcsfacade.config.ProvisioningWebConfig
 import org.octopusden.octopus.vcsfacade.exception.ProvisioningNotImplementedException
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
-import org.octopusden.octopus.vcsfacade.service.ContentValidator
 import org.octopusden.octopus.vcsfacade.service.CreateRequestChecks
 import org.octopusden.octopus.vcsfacade.service.ProvisioningTarget
 import org.octopusden.octopus.vcsfacade.service.ProvisioningTargetResolver
+import org.octopusden.octopus.vcsfacade.service.UploadedZips
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.security.access.prepost.PreAuthorize
@@ -73,7 +73,7 @@ import org.springframework.web.multipart.MultipartFile
 )
 class ProvisioningController(
     private val provisioningTargetResolver: ProvisioningTargetResolver,
-    private val contentValidator: ContentValidator,
+    private val uploadedZips: UploadedZips,
 ) {
     @Operation(
         summary = "Check whether the project or organisation of a repository exists",
@@ -171,8 +171,10 @@ class ProvisioningController(
         if (content == null && request.getParameter("content") != null) {
             throw InvalidContentException("The content must be sent as a file part")
         }
-        content?.let { contentValidator.validate(it.bytes) }
-        throw ProvisioningNotImplementedException("Repository create is not implemented yet")
+        // The upload is kept in a temporary file, checked from there, and deleted when the block ends, whatever happens.
+        content?.let { uploadedZips.validate(it) }.use {
+            throw ProvisioningNotImplementedException("Repository create is not implemented yet")
+        }
     }
 
     companion object {

@@ -20,7 +20,15 @@ internal class CentralDirectoryScan(
     /**
      * @throws InvalidContentException when the central directory holds more than the allowed number of entries
      */
-    fun check(channel: SeekableByteChannel) {
+    fun check(source: ZipSource) {
+        try {
+            source.open().use { check(it) }
+        } catch (expected: IOException) {
+            // Left to the zip library, which fails on it too.
+        }
+    }
+
+    internal fun check(channel: SeekableByteChannel) {
         val size = channel.size()
         val directory = locate(channel, size) ?: return
         var position = directory.offset
