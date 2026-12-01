@@ -84,6 +84,24 @@ class CentralDirectoryScanTest {
     }
 
     @Test
+    fun `a declared directory size of 0 does not hide the headers the library would read`() {
+        val plain = entries(6)
+        buffer(plain).putInt(endRecord(plain) + 12, 0)
+        assertThrows(InvalidContentException::class.java) { scan(plain, maxEntries = 5) }
+
+        val zip64 = entries(6, zip64 = true)
+        val end = endRecord(zip64)
+        buffer(zip64)
+            .putInt(end + 12, -1)
+            .putInt(end + 16, -1)
+            .putShort(end + 8, -1)
+            .putShort(end + 10, -1)
+        val record = (zip64.size - 56 downTo 0).first { buffer(zip64).getInt(it) == 0x06064b50 }
+        buffer(zip64).putLong(record + 40, 0)
+        assertThrows(InvalidContentException::class.java) { scan(zip64, maxEntries = 5) }
+    }
+
+    @Test
     fun `what cannot be followed is left to the zip library`() {
         scan(ByteArray(0), maxEntries = 1)
         scan("this is not a zip".toByteArray(), maxEntries = 1)
