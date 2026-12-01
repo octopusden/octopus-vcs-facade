@@ -110,14 +110,14 @@ Errors:
 
 | Status | Cause                                                                                                                       |
 |--------|-----------------------------------------------------------------------------------------------------------------------------|
-| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker` or a missing or invalid `branch`. |
+| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker`, a missing or invalid `branch`, or a project or organisation that does not exist. |
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`. |
-| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused; a repeat pushes. |
-| 5xx    | The VCS could not be read, or the create call of the VCS failed. This is never answered as "missing".                       |
+| 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused; a repeat pushes. Not for a failed push target lookup, which is `500`. |
+| 5xx    | The VCS could not be read, the create call of the VCS failed, the push target could not be determined, or the clone URL does not match `http-url`. This is never answered as "missing". |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
 
@@ -144,6 +144,13 @@ The create reads the repository first and decides from what is there. Two terms:
 Bitbucket can't report the default branch of an empty repository. It then counts as unknown and the create goes on.
 Every `409` body carries `repositoryState`, the state the decision was made from.
 
+Two behaviours are intended:
+
+* The first commit's marker is the only thing compared with the request. A repeat with the same marker but other
+  content answers `200` without pushing.
+* The default branch is compared only while the repository is empty. With commits, the create answers from the marker
+  alone.
+
 #### What a create writes
 
 * The repository, with its description and default branch set in the create call: `defaultBranch` on Bitbucket,
@@ -154,6 +161,9 @@ Every `409` body carries `repositoryState`, the state the decision was made from
 * The commit is built without a working tree and pushed create-only to the clone URL the provider reports. The push
   uses the provisioning credential: basic auth for a user name and password, a Bitbucket token as a Bearer token, a
   Gitea token as the basic-auth password.
+* The push does not follow HTTP redirects: a redirect fails the push, so the credential and the content go only to the
+  clone URL. That URL must also have the scheme, host and port of the VCS service's configured `http-url` (the default
+  port of the scheme, 80 or 443, counts as no port); otherwise nothing is sent and the answer is `500`.
 
 Nothing is forced, overwritten or deleted, in any path.
 
@@ -161,20 +171,33 @@ Nothing is forced, overwritten or deleted, in any path.
 
 If the answer is lost or the client times out, send the same request again.
 
-* `502 REPOSITORY_EMPTY`: the repository stays empty and marked. A repeat pushes.
+* `502 REPOSITORY_EMPTY`: the repository stays empty and marked. A repeat pushes. Only a failed push answers `502`:
+  a failure to look up the push target, or a clone URL that does not match `http-url`, answers `500`, since a repeat
+  would not fix it.
 * A failed create call is followed by one read. If the repository is there now, the table above decides. If it is
-  still missing, the original failure is the answer.
+  still missing, the VCS is asked whether the project or organisation exists: if not, the answer is
+  `400 INVALID_REQUEST`; otherwise `500`, with the failed call as the cause. A provider's "not found" never answers
+  `404`.
 * A rejected push (the branch was taken in the meantime) reads the state again, up to 6 times 500 ms apart while the
-  repository looks empty: our marker on the first commit gives `200`; still empty after the reads gives
-  `502 REPOSITORY_EMPTY`; anything else `409 REPOSITORY_CONFLICT`. Two identical creates at the same moment end the
-  same way: one answers `201`, the other `200`.
+  repository looks empty, and answers by what it finds, writing nothing more:
+
+  | State after the reads                                          | Result                      |
+  |----------------------------------------------------------------|-----------------------------|
+  | Our marker, first commit's marker is ours                      | `200`                       |
+  | Our marker, still no commits                                   | `502 REPOSITORY_EMPTY`      |
+  | Another description                                            | `409 REPOSITORY_EXISTS`     |
+  | Missing                                                        | `409 REPOSITORY_CONFLICT`   |
+  | Our marker, commits without our first commit's marker          | `409 REPOSITORY_CONFLICT`   |
+
+  Two identical creates at the same moment end the same way: one answers `201`, the other `200`.
 * A `201` answers with the state the push made. It is not read back, because Gitea may report the repository as empty
   for about a second after a push.
 
 #### Synchronous
 
 Unlike the other endpoints there is no `202` and no polling. Set the client timeout to cover a push of
-`max-content-size`.
+`max-content-size`. The Java client has its own read timeout for the create (`getCreateTimeoutInMillis`, 10 minutes by
+default) and never retries it: a retry would upload the content again while the first push may still run.
 
 #### Bodies
 
@@ -215,6 +238,7 @@ repository stayed empty):
 | Code                  | Message                                                                                         |
 |-----------------------|-------------------------------------------------------------------------------------------------|
 | `REPOSITORY_EXISTS`   | The repository exists and does not carry the request's marker                                   |
+| `REPOSITORY_CONFLICT` | The push was rejected and the repository is no longer there                                     |
 | `REPOSITORY_CONFLICT` | The repository's default branch is not the requested branch                                     |
 | `REPOSITORY_CONFLICT` | The repository holds content that does not carry the request's marker                           |
 | `REPOSITORY_CONFLICT` | The push was rejected and the repository holds content that does not carry the request's marker |
@@ -232,7 +256,7 @@ repository stayed empty):
 | `auth-server.url`, `auth-server.realm`                                         | service config                                   | Reached at startup.                                                                                                                     |
 | `octopus-security.roles.<ROLE>: [CREATE_REPOSITORIES]`                         | service config                                   | Which callers may provision.                                                                                                            |
 | Permissions of the provisioning credential                                     | VCS administration                               | See "Credential permissions" below.                                                                                                     |
-| Network                                                                        | infrastructure                                   | vcs-facade reaches the provider's base URL (Bitbucket base URL, Gitea `ROOT_URL`): the push goes to the clone URL the provider reports. |
+| Network                                                                        | infrastructure                                   | vcs-facade reaches the provider's base URL (Bitbucket base URL, Gitea `ROOT_URL`): the push goes to the clone URL the provider reports, which must have the scheme, host and port of the service's `http-url`, else the create answers `500`. |
 | Temporary disk                                                                 | infrastructure                                   | The upload (up to `max-content-size`) in `temp-dir`, and the commit being built (up to 10 × `max-content-size`) in `java.io.tmpdir`, per running create; both removed afterwards. |
 
 Credential permissions, per allowed project or organisation (from the Bitbucket Data Center and Gitea docs; the points
