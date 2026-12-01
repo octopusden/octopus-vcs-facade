@@ -295,4 +295,52 @@ class JGitContentPusherTest {
             .use { stream -> stream.map { it.fileName.toString() }.toList() }
         assertEquals(listOf("remote.git"), left)
     }
+
+    /** Answers every request with [status] and a Location to [location]; [block] gets the clone URL. */
+    private fun withRedirectingServer(
+        status: Int,
+        location: (String) -> String,
+        block: (String) -> Unit,
+    ) {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.requestBody.readBytes()
+            exchange.responseHeaders.add("Location", location(exchange.requestURI.toString()))
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            block("http://127.0.0.1:${server.address.port}/g/r.git")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a redirect fails the push and the redirect target receives nothing`() {
+        listOf(301, 302, 307, 308).forEach { status ->
+            val seen = CopyOnWriteArrayList<String>()
+            val targetServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            targetServer.createContext("/") { exchange ->
+                seen.add("${exchange.requestMethod} ${exchange.requestURI} ${exchange.requestHeaders.getFirst("Authorization")}")
+                exchange.sendResponseHeaders(404, -1)
+                exchange.close()
+            }
+            targetServer.start()
+            try {
+                val redirectedTo = "http://127.0.0.1:${targetServer.address.port}"
+                listOf<PushAuth>(PushAuth.Bearer("tok"), auth).forEach { pushAuth ->
+                    withRedirectingServer(status, { redirectedTo + it }) { url ->
+                        assertThrows(PushFailedException::class.java, {
+                            trackingPusher().push(PushTarget(url, pushAuth), spec { file("a.txt") })
+                        }, "status $status")
+                    }
+                }
+            } finally {
+                targetServer.stop(0)
+            }
+            assertTrue(seen.isEmpty(), "status $status: the redirect target saw $seen")
+        }
+    }
 }
