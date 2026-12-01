@@ -39,6 +39,7 @@ class ContentValidator internal constructor(
         if (content.size > maxContentBytes) {
             throw ContentTooLargeException("The content is ${content.size} bytes, the limit is $maxContentBytes")
         }
+        CentralDirectoryScan(maxEntries).check(SeekableInMemoryByteChannel(content))
         val zip = try {
             ZipFile.builder().setSeekableByteChannel(SeekableInMemoryByteChannel(content)).get()
         } catch (expected: IOException) {
