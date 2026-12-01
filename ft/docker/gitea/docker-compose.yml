@@ -22,7 +22,7 @@ services:
       - SPRING_CLOUD_CONFIG_ENABLED=false
       - VCS_FACADE_VCS_HOST=gitea:3000
       - VCS_FACADE_OPENSEARCH_HOST=opensearch:9200
-      - DEFERRED_RESULT_VALKEY_HOST=valkey
+      - VALKEY_HOST=valkey
 
   gitea:
     image: ${DOCKER_REGISTRY}/gitea/gitea:${GITEA_IMAGE_TAG}
