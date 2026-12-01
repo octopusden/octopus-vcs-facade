@@ -10,11 +10,10 @@ import java.nio.channels.SeekableByteChannel
  * Counts the entries of a zip's central directory without reading them into memory, so a zip that lists a million
  * entries (all pointing at one local header) is refused before the zip library allocates one object per entry.
  *
- * The directory is found through the end-of-central-directory record (and its ZIP64 counterpart when the fields are
- * saturated) and walked header by header until the signature stops, as the zip library walks it: neither the entry
- * count nor the directory size the records state is trusted, since a zip can declare a size of 0 and still hold
- * headers the library would read. A structure that cannot be
- * followed is left to the zip library, which then fails as it would anyway.
+ * The directory is found the way the zip library finds it (the ZIP64 record when a ZIP64 locator is present,
+ * otherwise the end-of-central-directory record) and walked header by header until the signature stops, as the zip
+ * library walks it. Neither the entry count nor the directory size the records state is trusted. A structure that
+ * cannot be followed is left to the zip library, which then fails as it would anyway.
  */
 internal class CentralDirectoryScan(
     private val maxEntries: Int,
@@ -55,20 +54,22 @@ internal class CentralDirectoryScan(
         val tailStart = maxOf(0L, size - MAX_TAIL)
         val tail = read(channel, tailStart, (size - tailStart).toInt()) ?: return null
         val record = (tail.limit() - END_RECORD_SIZE downTo 0).firstOrNull { tail.getInt(it) == END_SIGNATURE } ?: return null
+        val endRecord = tailStart + record
+        // Chosen exactly as Commons Compress chooses it (ZipFile.positionAtCentralDirectory): a ZIP64 locator right
+        // before the end record wins, whatever the end record says; otherwise the end record's offset, corrected for
+        // data in front of the zip the way the library corrects it.
+        val locator = read(channel, endRecord - LOCATOR_SIZE, LOCATOR_SIZE)
+        if (locator != null && locator.getInt(0) == LOCATOR_SIGNATURE) return zip64(channel, locator)
         val offset = tail.getInt(record + END_DIRECTORY_OFFSET).toUInt().toLong()
         val length = tail.getInt(record + END_DIRECTORY_SIZE).toUInt().toLong()
-        // A saturated offset or size means the real values are in the ZIP64 record.
-        if (offset != UINT_MAX && length != UINT_MAX) return Directory(offset)
-        return zip64(channel, tailStart + record)
+        return Directory(offset + maxOf(endRecord - length - offset, 0L))
     }
 
-    /** The ZIP64 record, found through the locator that sits right before the end record. */
+    /** The ZIP64 record the [locator] points at. */
     private fun zip64(
         channel: SeekableByteChannel,
-        endRecord: Long,
+        locator: ByteBuffer,
     ): Directory? {
-        val locator = read(channel, endRecord - LOCATOR_SIZE, LOCATOR_SIZE) ?: return null
-        if (locator.getInt(0) != LOCATOR_SIGNATURE) return null
         val record = read(channel, locator.getLong(LOCATOR_RECORD_OFFSET), ZIP64_RECORD_SIZE) ?: return null
         if (record.getInt(0) != ZIP64_SIGNATURE) return null
         return Directory(record.getLong(ZIP64_DIRECTORY_OFFSET))
@@ -97,7 +98,6 @@ internal class CentralDirectoryScan(
         const val END_SIGNATURE = 0x06054b50
         const val LOCATOR_SIGNATURE = 0x07064b50
         const val ZIP64_SIGNATURE = 0x06064b50
-        const val UINT_MAX = 0xFFFFFFFFL
         const val HEADER_SIZE = 46
         const val NAME_LENGTH = 28
         const val EXTRA_LENGTH = 30
