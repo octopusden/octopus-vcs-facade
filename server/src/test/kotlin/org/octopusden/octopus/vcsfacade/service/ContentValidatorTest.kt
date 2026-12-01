@@ -238,6 +238,14 @@ class ContentValidatorTest {
     }
 
     @Test
+    fun `a whitespace symlink target is a file name and kept, only an empty target is missing`() {
+        val zip = validator.validate(TestZips.zip { file(" ", "data").symlink("link", " ") })
+        assertEquals(listOf(" ", "link"), zip.entries.map { it.path })
+        val message = rejected(TestZips.zip { symlink("link", "") }).message!!
+        assertTrue(message.contains("no target"), message)
+    }
+
+    @Test
     fun `a dangling target is followed by depth, so an escape behind it is still found`() {
         rejected(TestZips.zip { symlink("l", "missing/../../x") })
         rejected(TestZips.zip { symlink("d/l", "a/b/../../../../x") })

@@ -166,7 +166,8 @@ class ContentValidator internal constructor(
         if (read.size > MAX_SYMLINK_TARGET) throw reject(name, "is a symlink with a target of more than $MAX_SYMLINK_TARGET bytes")
         // Git stores the raw bytes, so the text checked here must be exactly what they decode to.
         val target = strictUtf8(read.kept) ?: throw reject(name, "is a symlink whose target is not valid UTF-8")
-        if (target.isBlank()) throw reject(name, "is a symlink with no target")
+        // Only an empty target is missing: whitespace is a valid file name, and Git keeps such a link.
+        if (target.isEmpty()) throw reject(name, "is a symlink with no target")
         if (GitPathRules.isSpecialFile(path.last())) throw reject(name, "is a symlink named like a Git special file")
         // Only the shape here; whether `..` leaves the root is decided by SymlinkChains, which follows other symlinks
         // (`a -> dir/sub`, `b -> a/../..` stays inside, though a plain reading of `b` climbs out).
