@@ -131,9 +131,18 @@ class ProvisioningController(
             "content is pushed as one root commit (201); a repository that carries the marker and has no content yet " +
             "gets the push (201), or answers 200 when none is sent; one that already holds the content of this marker " +
             "answers 200; a repository with another description answers 409 REPOSITORY_EXISTS, and one that carries the " +
-            "marker but holds other content or another default branch answers 409 REPOSITORY_CONFLICT. Nothing is ever " +
-            "forced, overwritten or deleted. The call is safe to repeat: after a lost answer or a client timeout, send " +
-            "the same request again. It is synchronous, with no 202 and no polling, so the client timeout must cover " +
+            "marker but holds other content or another default branch answers 409 REPOSITORY_CONFLICT. A missing " +
+            "project or organisation answers 400 INVALID_REQUEST. Whatever the push target lookup, the clone URL check or " +
+            "the create call of the VCS fails with answers 500, and only a failed push answers 502. The push does not " +
+            "follow HTTP redirects, and it goes only to a clone URL whose scheme, host and port are those of the VCS " +
+            "service's configured http-url; otherwise nothing is sent and the answer is 500. After a rejected push " +
+            "(the branch was taken in the meantime) the state is read again: the first commit carries this marker: 200; " +
+            "still empty and marked: 502; another description: 409 REPOSITORY_EXISTS; the repository is gone or holds " +
+            "other content: 409 REPOSITORY_CONFLICT. A repeat with the same marker but other content answers 200 " +
+            "without pushing, since only the marker of the first commit is compared, and the branch is compared only " +
+            "while the repository is empty. Nothing is ever forced, overwritten or deleted. The call is safe to repeat: " +
+            "after a lost answer or a client timeout, send the same request again. It is synchronous, with no 202 " +
+            "and no polling, so the client timeout must cover " +
             "a push of the largest allowed content. Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
         parameters = [Parameter(name = "sshUrl", `in` = ParameterIn.QUERY, description = SSH_URL_DESCRIPTION, required = true)],
@@ -187,8 +196,9 @@ class ProvisioningController(
             responseCode = "400",
             description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it; the marker is " +
                 "blank, not a single line of printable characters, padded with whitespace or over 255 characters; the " +
-                "branch is missing or not a valid branch name. INVALID_CONTENT: the content is not a plain file part, " +
-                "does not open as a zip, holds no files, has an entry name or symlink target that is not UTF-8 or holds " +
+                "branch is missing or not a valid branch name; the project or organisation of the repository does not " +
+                "exist. INVALID_CONTENT: the content is not a plain file part, does not open as a zip, holds no files, " +
+                "has an entry name or symlink target that is not UTF-8 or holds " +
                 "a NUL, has a `.git` path segment (also as Git reads it on NTFS and HFS+), an absolute or escaping " +
                 "path, a symlink pointing outside the root (also through other " +
                 "symlinks), a path used twice, a directory entry with data, or inflates to more than 10 times the size " +
@@ -197,19 +207,20 @@ class ProvisioningController(
         ),
         ApiResponse(
             responseCode = "401",
-            description = "No token, or the token is rejected",
+            description = "UNAUTHORIZED: no token, or the token is rejected",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
             responseCode = "403",
-            description = "The token lacks the CREATE_REPOSITORIES permission, or TARGET_NOT_ALLOWED: " +
+            description = "FORBIDDEN: the token lacks the CREATE_REPOSITORIES permission; or TARGET_NOT_ALLOWED: " +
                 "the VCS has no provisioning credential or the group is not in its allow-list",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
             responseCode = "409",
-            description = "REPOSITORY_EXISTS: the repository exists with another description; REPOSITORY_CONFLICT: it carries " +
-                "the marker but holds other content, or another default branch. The body carries repositoryState",
+            description = "REPOSITORY_EXISTS: the repository exists with another description (also found after a rejected push); " +
+                "REPOSITORY_CONFLICT: it carries the marker but holds other content, or another default branch, or the " +
+                "repository is gone after a rejected push. The body carries repositoryState",
             content = [
                 Content(
                     schema = Schema(implementation = ErrorResponse::class),
@@ -229,13 +240,16 @@ class ProvisioningController(
         ),
         ApiResponse(
             responseCode = "500",
-            description = "OTHER: the VCS could not be read, or its create call failed and the repository is still missing",
+            description = "OTHER: the VCS could not be read, its create call failed and the repository is still missing " +
+                "(the project or organisation exists), the push target could not be determined, or the clone URL the " +
+                "VCS reports does not match its configured URL (nothing was sent)",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(
             responseCode = "502",
             description = "REPOSITORY_EMPTY: the repository is there, empty and marked, but the content could not be " +
-                "pushed, or the push was refused and the repository is still empty; a repeat pushes",
+                "pushed (not the push target lookup, which answers 500), or the push was refused and the repository is still " +
+                "empty; a repeat pushes",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
     )

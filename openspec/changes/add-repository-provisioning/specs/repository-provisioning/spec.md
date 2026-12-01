@@ -101,6 +101,14 @@ without leading or trailing whitespace and at most
 255 characters, and `branch` SHALL be
 given. Otherwise the answer is `400 INVALID_REQUEST` and nothing is created.
 
+When the create call fails and the repository is still missing, the answer SHALL be `400 INVALID_REQUEST` if the
+project or organisation does not exist, and `500` otherwise; never `404`.
+
+#### Scenario: Missing project or organisation
+
+- **WHEN** the project or organisation of the SSH URL does not exist and the repository is missing
+- **THEN** the answer is `400 INVALID_REQUEST` and nothing is created
+
 #### Scenario: Create with content
 
 - **WHEN** the repository is missing and the request carries marker `m1`, branch `main` and a zip

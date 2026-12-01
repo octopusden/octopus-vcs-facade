@@ -109,21 +109,30 @@ Read the state first, then:
   marked; a repeat pushes.
 - **Races** are settled by reading again, never by rolling back:
   - the provider's create call fails → read again once. If the repository is there now, decide
-    from the table; if it is still missing, the original failure is the answer. Neither client
-    reports the HTTP status of a failed create, so "already exists" cannot be told from other
-    failures by the error itself;
+    from the table; if it is still missing, ask the provider whether the project or organisation
+    exists: not there → `400 INVALID_REQUEST`; there (or the check fails) → `500`, the original
+    failure wrapped as the cause, so that a provider's "not found" never answers `404`. Neither
+    client reports the HTTP status of a failed create, so "already exists" cannot be told from
+    other failures by the error itself;
   - the push is a create-only ref update (expected old value: none) and never forced; when it is
-    rejected, read again: our trailer on the root → `200`, still empty and marked → `502
-    REPOSITORY_EMPTY`, anything else → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
+    rejected, read again and decide by the state, writing nothing more: our trailer on the root →
+    `200`; our marker, still empty → `502 REPOSITORY_EMPTY`; another description → `409
+    REPOSITORY_EXISTS`; missing → `409 REPOSITORY_CONFLICT` ("the push was rejected and the
+    repository is no longer there"); otherwise → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
     moment build the same commit; the push that finds it already there counts as rejected and ends at `200`.
 - **The state after a push is the one the push made, not read back.** Gitea acknowledges a push
   but goes on reporting the repository as empty for up to about a second. So a `201` after a
   push answers with the state the push produced (marker, branch, a root commit carrying the
   marker), and a rejected push reads the state up to 6 times, 500 ms apart, while the repository
-  still looks empty, before it settles: our trailer → `200`, still empty → `502 REPOSITORY_EMPTY`
-  (the server refused the push), otherwise `409 REPOSITORY_CONFLICT`. A repeat sent within that
+  still looks empty, before it settles (the table above). A repeat sent within that
   second may see the repository as ours and empty, push, get rejected, and then end at `200`
   through the same path.
+- **The push target is not part of the push.** It is looked up before the push; its failures (and
+  the clone URL check of D5) answer `500`, not `502`, because a repeat would not fix them. A
+  provider's "not found" there is wrapped, so it cannot answer `404` either.
+- **Two intended behaviours.** Only the first commit's marker is compared: a repeat with the same
+  marker but other content answers `200` without pushing. The default branch is compared only
+  while the repository is empty: with commits the create answers from the marker alone.
 - **No write without the marker, no deletes**, in any path.
 - **Synchronous, not through the `RequestProcessor`.** The other endpoints answer `202` with a
   retry hint when a request runs long, and the caller polls with the same request id. For
@@ -138,14 +147,21 @@ Read the state first, then:
   using the entry's mode (`100644`, `100755` when the zip marks it executable, `120000` for a
   symlink), and one
   parentless commit is made. Nothing is unpacked to the filesystem, so modes come out exact on
-  any OS, and blobs stay off the heap. An in-memory repository would hold a whole inflated zip,
-  up to the zip-bomb limit (D6), in memory per running create. The directory is deleted in every
-  outcome.
+  any OS, and blobs are not held on the heap. An in-memory repository would hold a whole inflated zip,
+  up to the zip-bomb limit (D6), in memory per running create. The upload itself stays in its
+  temporary file. The directory is deleted in every outcome.
 - Pushed as `refs/heads/<branch>` to the HTTP clone URL the provider reports, as reported (HTTPS
-  in production; the scheme is not enforced), with the provisioning credential:
+  in production), with the provisioning credential:
   - username and password: basic auth on both providers;
   - token on Gitea: basic auth, the token as the password;
   - token on Bitbucket: `Authorization: Bearer <token>`.
+- **The clone URL must be the service's own.** Its scheme, host and port (default ports 80 and 443
+  normalised) must equal those of the service's configured `http-url`, checked where the push
+  target is built; otherwise nothing is sent and the answer is `500` ("The clone URL the VCS
+  reports does not match its configured URL"). **HTTP redirects are not followed** (JGit
+  `http.followRedirects=false` on the temporary repository): a redirect fails the push, so the
+  credential and the content go nowhere else. The provider's base URL (Bitbucket base URL, Gitea
+  `ROOT_URL`) must therefore match `http-url`.
 - Commit author and committer come from settings (`vcs-facade.provisioning.commit-author.*`).
   The message is the request's `commitMessage` (default `Initial content`) followed by a blank
   line and the `Provisioning-Marker` trailer.
@@ -248,10 +264,13 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 | Zip check failed | 400 | `INVALID_CONTENT` |
 | Upload over the limit | 413 | `INVALID_CONTENT` |
 | Outside the allow-list / VCS not configured | 403 | `TARGET_NOT_ALLOWED` |
-| Project or organisation missing on create | 404 | `NOT_FOUND` |
+| Project or organisation missing on create | 400 | `INVALID_REQUEST` |
+| Push target lookup failed, clone URL does not match `http-url`, provider create call failed | 500 | `OTHER` |
 | Not ours | 409 | `REPOSITORY_EXISTS` |
 | Ours, content not ours | 409 | `REPOSITORY_CONFLICT` |
 | Created, push lost | 502 | `REPOSITORY_EMPTY` |
+| Push rejected, repository now described by someone else | 409 | `REPOSITORY_EXISTS` |
+| Push rejected, repository gone | 409 | `REPOSITORY_CONFLICT` |
 | Provider read failed | 5xx | `OTHER` |
 
 ### D9. Functional tests
