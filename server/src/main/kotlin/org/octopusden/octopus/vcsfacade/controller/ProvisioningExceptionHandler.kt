@@ -29,7 +29,7 @@ class ProvisioningExceptionHandler {
     @ResponseBody
     fun handleAccessDenied(exception: AccessDeniedException): ErrorResponse {
         log.debug("Access denied", exception)
-        return ErrorResponse(VcsFacadeErrorCode.OTHER, exception.message ?: "Forbidden")
+        return ErrorResponse(VcsFacadeErrorCode.FORBIDDEN, exception.message ?: "Forbidden")
     }
 
     @ExceptionHandler(TargetNotAllowedException::class)

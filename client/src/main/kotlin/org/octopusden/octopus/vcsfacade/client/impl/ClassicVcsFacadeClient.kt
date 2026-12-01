@@ -9,6 +9,7 @@ import feign.Request
 import feign.httpclient.ApacheHttpClient
 import feign.jackson.JacksonDecoder
 import feign.jackson.JacksonEncoder
+import org.octopusden.octopus.vcsfacade.client.BearerTokenInterceptor
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeErrorDecoder
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeResponseInterceptor
@@ -148,9 +149,8 @@ class ClassicVcsFacadeClient(
                 .logger(AuthorizationRedactingLogger(LoggerFactory.getLogger(VcsFacadeClient::class.java)))
                 .logLevel(Logger.Level.FULL)
                 .encoder(JacksonEncoder(objectMapper))
-                .requestInterceptor { template ->
-                    bearerTokenSupplier()?.let { template.header("Authorization", "Bearer $it") }
-                }.responseInterceptor(VcsFacadeResponseInterceptor(objectMapper))
+                .requestInterceptor(BearerTokenInterceptor(bearerTokenSupplier))
+                .responseInterceptor(VcsFacadeResponseInterceptor(objectMapper))
                 .retryer(VcsFacadeRetryer(timeRetryInMillis))
                 .decoder(JacksonDecoder(objectMapper))
                 .errorDecoder(VcsFacadeErrorDecoder(objectMapper))
