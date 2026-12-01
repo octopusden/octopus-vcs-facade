@@ -3,6 +3,7 @@ package org.octopusden.octopus.vcsfacade.client
 import feign.FeignException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -14,6 +15,7 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
 import org.octopusden.octopus.vcsfacade.client.common.exception.NotFoundException
 import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
+import org.octopusden.octopus.vcsfacade.client.common.exception.VcsFacadeException
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
 
@@ -114,6 +116,16 @@ class ProvisioningReadClientTest {
         }
         assertEquals(expectedType, exception.javaClass)
         assertEquals("boom", exception.message)
+    }
+
+    @Test
+    fun `a 404 with error code OTHER is a plain facade error, not a missing repository`() {
+        server.status = 404
+        server.responseBody = """{"errorCode":"OTHER","errorMessage":"No static resource"}"""
+        val exception = assertThrows(Exception::class.java) { client.getRepositoryState(SSH_URL) }
+        assertEquals(VcsFacadeException::class.java, exception.javaClass)
+        assertFalse(exception is NotFoundException)
+        assertEquals("No static resource", exception.message)
     }
 
     @Test

@@ -53,12 +53,12 @@ class ExceptionInfoHandler {
     fun handleInvalidRequestId(exception: InvalidRequestIdException) = handleError(VcsFacadeErrorCode.OTHER, exception)
 
     // A path or method nothing is mapped to: without these the catch-all below answers 500, so a switched-off
-    // endpoint would not look absent.
+    // endpoint would not look absent. The code is OTHER, not NOT_FOUND: clients read NOT_FOUND as "the repository
+    // (tag, commit) does not exist", and an absent endpoint says nothing about that.
     @ExceptionHandler(NoResourceFoundException::class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     @ResponseBody
-    fun handleNoResource(exception: NoResourceFoundException) =
-        ErrorResponse(VcsFacadeErrorCode.NOT_FOUND, exception.message ?: "Not Found")
+    fun handleNoResource(exception: NoResourceFoundException) = ErrorResponse(VcsFacadeErrorCode.OTHER, exception.message ?: "Not Found")
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException::class)
     @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
