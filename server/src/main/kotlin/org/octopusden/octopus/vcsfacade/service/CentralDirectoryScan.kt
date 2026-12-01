@@ -11,7 +11,9 @@ import java.nio.channels.SeekableByteChannel
  * entries (all pointing at one local header) is refused before the zip library allocates one object per entry.
  *
  * The directory is found through the end-of-central-directory record (and its ZIP64 counterpart when the fields are
- * saturated) and walked header by header; the entry count the record states is not trusted. A structure that cannot be
+ * saturated) and walked header by header until the signature stops, as the zip library walks it: neither the entry
+ * count nor the directory size the records state is trusted, since a zip can declare a size of 0 and still hold
+ * headers the library would read. A structure that cannot be
  * followed is left to the zip library, which then fails as it would anyway.
  */
 internal class CentralDirectoryScan(
@@ -32,9 +34,8 @@ internal class CentralDirectoryScan(
         val size = channel.size()
         val directory = locate(channel, size) ?: return
         var position = directory.offset
-        val end = minOf(directory.offset + directory.size, size)
         var count = 0
-        while (position + HEADER_SIZE <= end) {
+        while (position + HEADER_SIZE <= size) {
             val header = read(channel, position, HEADER_SIZE) ?: return
             if (header.getInt(0) != HEADER_SIGNATURE) return
             if (++count > maxEntries) throw InvalidContentException("The zip has more than $maxEntries entries")
@@ -45,7 +46,6 @@ internal class CentralDirectoryScan(
 
     private class Directory(
         val offset: Long,
-        val size: Long,
     )
 
     private fun locate(
@@ -57,7 +57,8 @@ internal class CentralDirectoryScan(
         val record = (tail.limit() - END_RECORD_SIZE downTo 0).firstOrNull { tail.getInt(it) == END_SIGNATURE } ?: return null
         val offset = tail.getInt(record + END_DIRECTORY_OFFSET).toUInt().toLong()
         val length = tail.getInt(record + END_DIRECTORY_SIZE).toUInt().toLong()
-        if (offset != UINT_MAX && length != UINT_MAX) return Directory(offset, length)
+        // A saturated offset or size means the real values are in the ZIP64 record.
+        if (offset != UINT_MAX && length != UINT_MAX) return Directory(offset)
         return zip64(channel, tailStart + record)
     }
 
@@ -70,7 +71,7 @@ internal class CentralDirectoryScan(
         if (locator.getInt(0) != LOCATOR_SIGNATURE) return null
         val record = read(channel, locator.getLong(LOCATOR_RECORD_OFFSET), ZIP64_RECORD_SIZE) ?: return null
         if (record.getInt(0) != ZIP64_SIGNATURE) return null
-        return Directory(record.getLong(ZIP64_DIRECTORY_OFFSET), record.getLong(ZIP64_DIRECTORY_SIZE))
+        return Directory(record.getLong(ZIP64_DIRECTORY_OFFSET))
     }
 
     /** [length] bytes from [position], little-endian, or `null` when they are not all there. */
@@ -107,7 +108,6 @@ internal class CentralDirectoryScan(
         const val LOCATOR_SIZE = 20
         const val LOCATOR_RECORD_OFFSET = 8
         const val ZIP64_RECORD_SIZE = 56
-        const val ZIP64_DIRECTORY_SIZE = 40
         const val ZIP64_DIRECTORY_OFFSET = 48
 
         /** The end record, at most 22 bytes plus a comment of at most 65,535. */
