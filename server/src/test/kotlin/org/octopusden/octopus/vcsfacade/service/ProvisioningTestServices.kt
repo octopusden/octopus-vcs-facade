@@ -8,10 +8,11 @@ import org.octopusden.octopus.vcsfacade.service.impl.GiteaService
 fun serviceProperties(
     type: VcsServiceType,
     provisioning: VcsProperties.Service.Provisioning?,
+    httpUrl: String = "http://localhost:1/",
 ) = VcsProperties.Service(
     id = "test-${type.name.lowercase()}",
     type = type,
-    httpUrl = "http://localhost:1/",
+    httpUrl = httpUrl,
     sshUrl = "ssh://git@${type.name.lowercase()}.example.org",
     token = "read-token",
     username = null,

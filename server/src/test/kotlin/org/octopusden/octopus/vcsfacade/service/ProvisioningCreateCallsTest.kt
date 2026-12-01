@@ -30,17 +30,21 @@ class ProvisioningCreateCallsTest {
     private val giteaClient = mock(GiteaClient::class.java)
 
     // a service without a credential has no provisioning client, as in production
-    private fun bitbucket(provisioning: Provisioning?) =
-        BitbucketService(
-            serviceProperties(VcsServiceType.BITBUCKET, provisioning),
-            bitbucketClient.takeIf { provisioning?.hasCredential == true },
-        )
+    private fun bitbucket(
+        provisioning: Provisioning?,
+        httpUrl: String = BASE_URL,
+    ) = BitbucketService(
+        serviceProperties(VcsServiceType.BITBUCKET, provisioning, httpUrl),
+        bitbucketClient.takeIf { provisioning?.hasCredential == true },
+    )
 
-    private fun gitea(provisioning: Provisioning?) =
-        GiteaService(
-            serviceProperties(VcsServiceType.GITEA, provisioning),
-            giteaClient.takeIf { provisioning?.hasCredential == true },
-        )
+    private fun gitea(
+        provisioning: Provisioning?,
+        httpUrl: String = BASE_URL,
+    ) = GiteaService(
+        serviceProperties(VcsServiceType.GITEA, provisioning, httpUrl),
+        giteaClient.takeIf { provisioning?.hasCredential == true },
+    )
 
     private fun bitbucketRepository(vararg links: BitbucketLink): BitbucketRepository {
         val repository = mock(BitbucketRepository::class.java)
@@ -110,6 +114,45 @@ class ProvisioningCreateCallsTest {
     }
 
     @Test
+    fun `a clone URL of the configured scheme, host and port is the push target, whatever the case and the default port`() {
+        listOf(
+            "https://host/scm/g/r.git" to "https://host/",
+            "https://HOST:443/scm/g/r.git" to "https://host",
+            "https://user@host/scm/g/r.git" to "https://host:443/bitbucket",
+            "http://host/scm/g/r.git" to "http://host:80/",
+            "http://host:80/scm/g/r.git" to "http://host/",
+            "http://host:3000/g/r.git" to "http://host:3000",
+        ).forEach { (cloneUrl, httpUrl) ->
+            stubBitbucket(BitbucketLink(cloneUrl, BitbucketLinkName.HTTP))
+            stubGitea(cloneUrl)
+            assertEquals(cloneUrl, bitbucket(Provisioning(token = "t"), httpUrl).pushTarget(GROUP, REPO).cloneUrl)
+            assertEquals(cloneUrl, gitea(Provisioning(token = "t"), httpUrl).pushTarget(GROUP, REPO).cloneUrl)
+        }
+    }
+
+    @Test
+    fun `a clone URL of another host, scheme or port is no push target`() {
+        listOf(
+            "https://other/scm/g/r.git" to "https://host/",
+            "https://host.evil/scm/g/r.git" to "https://host/",
+            "http://host/scm/g/r.git" to "https://host/",
+            "https://host/scm/g/r.git" to "http://host/",
+            "https://host:8443/scm/g/r.git" to "https://host/",
+            "https://host/scm/g/r.git" to "https://host:8443/",
+            "http://host:443/scm/g/r.git" to "http://host/",
+            "ssh://git@host/g/r.git" to "https://host/",
+            "/scm/g/r.git" to "https://host/",
+        ).forEach { (cloneUrl, httpUrl) ->
+            stubBitbucket(BitbucketLink(cloneUrl, BitbucketLinkName.HTTP))
+            stubGitea(cloneUrl)
+            listOf(bitbucket(Provisioning(token = "t"), httpUrl), gitea(Provisioning(token = "t"), httpUrl)).forEach {
+                val thrown = assertThrows(IllegalStateException::class.java, { it.pushTarget(GROUP, REPO) }, cloneUrl)
+                assertEquals("The clone URL the VCS reports does not match its configured URL", thrown.message)
+            }
+        }
+    }
+
+    @Test
     fun `a token is a bearer on bitbucket and the basic password on gitea`() {
         arrangeClones()
         val provisioning = Provisioning(token = "secret")
@@ -152,6 +195,7 @@ class ProvisioningCreateCallsTest {
     companion object {
         private const val GROUP = "g"
         private const val REPO = "r"
+        private const val BASE_URL = "https://host/"
         private const val HTTP_URL = "https://host/scm/g/r.git"
         private val HTTP_LINK = BitbucketLink(HTTP_URL, BitbucketLinkName.HTTP)
     }

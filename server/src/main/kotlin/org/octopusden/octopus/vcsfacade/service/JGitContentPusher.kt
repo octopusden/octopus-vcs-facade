@@ -26,8 +26,12 @@ import java.time.ZoneOffset
  * Builds the commit from the zip entries in a throw-away bare repository on disk, with no working tree, and
  * pushes it with JGit.
  *
- * The repository lives in a fresh directory under the JVM temp directory, so the content never sits on the heap:
- * each blob is streamed from its zip entry into the object store. The directory is deleted in every outcome.
+ * The repository lives in a fresh directory under the JVM temp directory. The upload is read from its own
+ * temporary file and each blob is streamed from its zip entry into the object store; nothing is unpacked. The
+ * directory is deleted in every outcome.
+ *
+ * HTTP redirects are not followed (the repository's `http.followRedirects` is `false`): a redirect fails the push,
+ * so the credential and the pack go only where the target says.
  *
  * The commit has no parent, the configured author and committer, and the exact modes of the zip (regular,
  * executable, symlink). The push creates the branch and nothing else: the expected old value is none and it is
@@ -121,6 +125,8 @@ class JGitContentPusher(
     ) {
         // The clone link may carry the user name of whoever asked the provider; the credential is sent as such.
         val uri = URIish(target.cloneUrl).setUser(null).setPass(null)
+        // A redirect would send the credential, and the pack, to a host nobody checked: fail instead of following.
+        repository.config.setString(HTTP_SECTION, null, FOLLOW_REDIRECTS_KEY, "false")
         Transport.open(repository, uri).use { transport ->
             transport.timeout = TIMEOUT_SECONDS
             when (val auth = target.auth) {
@@ -164,6 +170,8 @@ class JGitContentPusher(
 
     companion object {
         private const val TIMEOUT_SECONDS = 120
+        private const val HTTP_SECTION = "http"
+        private const val FOLLOW_REDIRECTS_KEY = "followRedirects"
         private val log = LoggerFactory.getLogger(JGitContentPusher::class.java)
     }
 }

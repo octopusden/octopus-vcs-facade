@@ -83,6 +83,8 @@ abstract class VcsService(
     ): PushTarget {
         val credential = checkNotNull(provisioning) { "VCS service '$id' has no provisioning credential" }
         val cloneUrl = checkNotNull(getCloneUrl(group, repository)) { "VCS service '$id' reports no HTTP clone URL" }
+        // The credential goes to wherever the clone URL points: it must be the service itself.
+        check(hasSameOrigin(cloneUrl, httpUrl)) { "The clone URL the VCS reports does not match its configured URL" }
         val token = credential.token
         val auth = when {
             token != null && type == VcsServiceType.BITBUCKET -> PushAuth.Bearer(token)
