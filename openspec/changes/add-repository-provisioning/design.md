@@ -163,7 +163,11 @@ Before anything is written, and before the repository is created:
   CRC matches), and those bytes must be valid UTF-8. Legacy code pages (CP437, CP866, ...) can't be
   told apart from the bytes alone, so guessing one would create wrong file names; such a zip is
   rejected instead;
-- no entry has a path segment `.git`;
+- no entry has a path segment `.git`, which includes what Git itself treats as `.git` on NTFS and HFS+ (both
+  protections are on by default): `.git` followed by dots or spaces, `git~1`, an alternate data stream
+  (`.git::$INDEX_ALLOCATION`), and `.git` with HFS+-ignorable Unicode code points inserted; a symlink must not be
+  named like one of Git's special files (`.gitmodules`, `.gitattributes`, `.gitignore`, `.mailmap`, in the same
+  NTFS and HFS+ forms, with their 8.3 short names), which Git refuses as symlinks;
 - no entry is absolute or escapes the root after normalising `..`; no symlink points outside the
   root, where a target is resolved as a file system would, through the other symlinks of the
   archive (`a -> .` with `b -> a/..` escapes), with at most 40 hops and no loops; a target that

@@ -161,6 +161,7 @@ class ContentValidator internal constructor(
         // Git stores the raw bytes, so the text checked here must be exactly what they decode to.
         val target = strictUtf8(read.kept) ?: throw reject(name, "is a symlink whose target is not valid UTF-8")
         if (target.isBlank()) throw reject(name, "is a symlink with no target")
+        if (GitPathRules.isSpecialFile(path.last())) throw reject(name, "is a symlink named like a Git special file")
         // Only the shape here; whether `..` leaves the root is decided by SymlinkChains, which follows other symlinks
         // (`a -> dir/sub`, `b -> a/../..` stays inside, though a plain reading of `b` climbs out).
         resolveOrReject(target, name, path.dropLast(1), containParents = false) { "is a symlink whose target '${target.escaped()}' $it" }
@@ -195,7 +196,7 @@ class ContentValidator internal constructor(
         val separated = raw.replace('\\', '/')
         if (separated.startsWith("/") || DRIVE.containsMatchIn(separated)) throw PathProblem("is an absolute path")
         val segments = separated.split('/')
-        if (segments.any { it.equals(".git", ignoreCase = true) }) throw PathProblem("has a `.git` path segment")
+        if (segments.any { GitPathRules.isDotGit(it) }) throw PathProblem("has a `.git` path segment")
         val resolved = base.toMutableList()
         for (segment in segments) {
             when (segment) {
