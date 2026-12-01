@@ -83,7 +83,8 @@ permission (`401`/`403`), allow-list (`403`), request (`400`), content (`400`/`4
 the allow-list are settled before the upload is read, so an oversized upload from a caller who may not use the
 endpoint answers `403`, not `413`.
 
-The request rules: the `marker` is not blank, is a single line, has no leading or trailing whitespace and is at most
+The request rules: the `marker` is not blank, is a single line of printable characters (no control or line-separator
+characters), has no leading or trailing whitespace and is at most
 255 characters, and the `branch` is given; otherwise `400 INVALID_REQUEST`. Without a `content` part there are no
 content checks.
 

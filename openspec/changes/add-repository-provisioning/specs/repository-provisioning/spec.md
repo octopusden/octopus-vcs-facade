@@ -96,7 +96,8 @@ description and `branch` as its default branch, both in the same VCS call that c
 when content is sent, push it to `branch` as exactly one commit whose message ends with the
 trailer `Provisioning-Marker: <marker>`. It SHALL answer `201`.
 
-The marker SHALL be non-blank, a single line without leading or trailing whitespace and at most
+The marker SHALL be non-blank, a single line of printable characters (no control or line-separator characters)
+without leading or trailing whitespace and at most
 255 characters, and `branch` SHALL be
 given. Otherwise the answer is `400 INVALID_REQUEST` and nothing is created.
 
