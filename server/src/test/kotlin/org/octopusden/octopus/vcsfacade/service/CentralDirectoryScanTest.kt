@@ -3,12 +3,15 @@ package org.octopusden.octopus.vcsfacade.service
 import org.apache.commons.compress.archivers.zip.Zip64Mode
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
+import org.apache.commons.compress.archivers.zip.ZipFile
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -33,6 +36,18 @@ class CentralDirectoryScanTest {
         }
         return out.toByteArray()
     }
+
+    /** How many entries Commons Compress itself reads, or 0 when it refuses the zip. */
+    private fun libraryEntries(bytes: ByteArray): Int =
+        try {
+            ZipFile
+                .builder()
+                .setSeekableByteChannel(SeekableInMemoryByteChannel(bytes))
+                .get()
+                .use { it.entries.toList().size }
+        } catch (expected: IOException) {
+            0
+        }
 
     private fun buffer(bytes: ByteArray) = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -85,9 +100,11 @@ class CentralDirectoryScanTest {
 
     @Test
     fun `a declared directory size of 0 does not hide the headers the library would read`() {
+        // Ordinary record: the library starts at end record - size, so a size of 0 makes it read no headers at all.
         val plain = entries(6)
         buffer(plain).putInt(endRecord(plain) + 12, 0)
-        assertThrows(InvalidContentException::class.java) { scan(plain, maxEntries = 5) }
+        scan(plain, maxEntries = 5)
+        assertEquals(0, libraryEntries(plain))
 
         val zip64 = entries(6, zip64 = true)
         val end = endRecord(zip64)
@@ -102,6 +119,30 @@ class CentralDirectoryScanTest {
     }
 
     @Test
+    fun `a ZIP64 locator is followed even when the ordinary end record is not saturated`() {
+        // The library takes the ZIP64 record whenever its locator is there, so pointing the ordinary record elsewhere
+        // must not hide the headers.
+        val bytes = entries(6, zip64 = true)
+        val end = endRecord(bytes)
+        buffer(bytes)
+            .putInt(end + 16, 0)
+            .putInt(end + 12, 0)
+            .putShort(end + 8, 1)
+            .putShort(end + 10, 1)
+        assertThrows(InvalidContentException::class.java) { scan(bytes, maxEntries = 5) }
+        assertEquals(6, libraryEntries(bytes))
+    }
+
+    @Test
+    fun `the ordinary offset is corrected for data in front of the zip as the library does`() {
+        // A stub in front shifts everything; the end record's offset still counts from the zip's own start.
+        val zip = entries(6)
+        val shifted = ByteArray(100) + zip
+        assertThrows(InvalidContentException::class.java) { scan(shifted, maxEntries = 5) }
+        scan(shifted, maxEntries = 6)
+    }
+
+    @Test
     fun `what cannot be followed is left to the zip library`() {
         scan(ByteArray(0), maxEntries = 1)
         scan("this is not a zip".toByteArray(), maxEntries = 1)
@@ -109,9 +150,11 @@ class CentralDirectoryScanTest {
         val end = endRecord(saturatedWithoutZip64)
         buffer(saturatedWithoutZip64).putInt(end + 16, -1)
         scan(saturatedWithoutZip64, maxEntries = 1)
+        // A wrong offset is corrected by the library from the size, so it still reads every central header (and only
+        // then fails on the shifted local headers): the headers are counted first, as the library would allocate them.
         val brokenOffset = entries(3)
         buffer(brokenOffset).putInt(endRecord(brokenOffset) + 16, 5)
-        scan(brokenOffset, maxEntries = 1)
+        assertThrows(InvalidContentException::class.java) { scan(brokenOffset, maxEntries = 1) }
     }
 
     @Test
