@@ -41,6 +41,48 @@ class ContentValidatorTest {
     fun `an entry with a dot git segment is rejected and named`(name: String) =
         rejectedNaming(name, TestZips.zip { file("fine.txt").file(name) })
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            ".git.", ".git ", "a/.git. ./x", "git~1/config", "a/GIT~1/x", ".git::\$INDEX_ALLOCATION/x", ".git:x",
+            "\ufeff.git/config", "a/.g\u200cit/HEAD",
+        ],
+    )
+    fun `a lookalike of the git directory is rejected and named`(name: String) {
+        val exception = rejected(TestZips.zip { file("fine.txt").file(name) })
+        assertTrue(exception.message!!.contains("`.git` path segment"), exception.message)
+    }
+
+    @Test
+    fun `a symlink target with a git lookalike is rejected`() {
+        rejected(TestZips.zip { symlink("l", "a/.git./x") })
+        rejected(TestZips.zip { symlink("l", "git~1") })
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            ".gitmodules", "a/.gitattributes", ".gitignore", ".mailmap", "gitmod~1", "gi7eba~1", ".GITMODULES.", ".gitmodules::\$DATA",
+        ],
+    )
+    fun `a symlink named like a Git special file is rejected, a regular file of that name is fine`(name: String) {
+        val exception = rejected(TestZips.zip { symlink(name, "target.txt") })
+        assertTrue(exception.message!!.contains("special file"), exception.message)
+        assertEquals(1, validator.validate(TestZips.zip { file(name) }).entries.size)
+    }
+
+    @Test
+    fun `names Git allows are accepted, Windows reserved names too`() {
+        val zip = validator.validate(
+            TestZips.zip {
+                file(
+                    ".github/workflows/ci.yml",
+                ).file(".gitkeep").file("git~2/x").file("aux.c").file("CON").symlink("link", ".gitkeep")
+            },
+        )
+        assertEquals(6, zip.entries.size)
+    }
+
     @Test
     fun `files merely named like git files are fine`() {
         val zip = validator.validate(TestZips.zip { file(".gitignore").file(".github/workflows/ci.yml").file("a/.gitattributes") })

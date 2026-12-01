@@ -158,7 +158,8 @@ class ProvisioningController(
         @RequestParam("commitMessage", required = false) commitMessage: String?,
         @Parameter(
             description = "A zip with the initial files, sent as a file part. 400 INVALID_CONTENT unless it opens as a zip, has no " +
-                "`.git` path segment, no absolute or escaping path, no symlink pointing outside (also through other symlinks), " +
+                "`.git` path segment (also as Git reads it on NTFS and HFS+), no absolute or escaping path, " +
+                "no symlink pointing outside (also through other symlinks), " +
                 "no duplicate path, no directory entry with data, " +
                 "and inflates to at most 10 times the size limit in at most 100,000 entries",
         )
