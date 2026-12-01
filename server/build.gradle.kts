@@ -234,6 +234,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation(project(":test-common"))
+    // The real client, to see what it gets from the running server.
+    testImplementation(project(":client"))
     // Gradle no longer puts the JUnit Platform launcher on the test runtime classpath itself.
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

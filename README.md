@@ -64,7 +64,9 @@ octopus-security:
 
 `max-content-size` caps the zip upload of the create: a larger upload answers `413`. Uploads are limited this way,
 and parsed when the handler reads them, only while provisioning is enabled; otherwise Spring's own
-`spring.servlet.multipart.*` settings apply.
+`spring.servlet.multipart.*` settings apply. While provisioning is enabled the server also reads and discards up to
+twice that much of a body it has already rejected, so the client sees the answer; an upload far above that may get
+the connection closed instead.
 
 ### Endpoints
 

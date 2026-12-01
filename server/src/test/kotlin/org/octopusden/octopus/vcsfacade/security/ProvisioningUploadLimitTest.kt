@@ -4,33 +4,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyString
-import org.mockito.Mockito.doAnswer
-import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
-import org.octopusden.cloud.commons.security.client.AuthServerClient
-import org.octopusden.cloud.commons.security.client.dto.UserInfo
-import org.octopusden.octopus.infrastructure.gitea.client.GiteaClient
-import org.octopusden.octopus.vcsfacade.config.VcsProperties.Service.Provisioning
-import org.octopusden.octopus.vcsfacade.dto.VcsServiceType
 import org.octopusden.octopus.vcsfacade.service.TestZips
-import org.octopusden.octopus.vcsfacade.service.VcsManager
-import org.octopusden.octopus.vcsfacade.service.impl.GiteaService
-import org.octopusden.octopus.vcsfacade.service.serviceProperties
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration
-import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
-import org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration
-import org.springframework.boot.autoconfigure.web.servlet.MultipartAutoConfiguration
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.mock.mockito.MockBean
-import org.springframework.boot.test.web.server.LocalServerPort
-import org.springframework.security.oauth2.jwt.Jwt
-import org.springframework.security.oauth2.jwt.JwtDecoder
-import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -38,8 +14,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
 /**
- * Provisioning on, on a real servlet container: the upload limits are enforced by the container, which MockMvc
- * does not do. The limit is 1 KB here.
+ * The upload limit is 1 KB here.
  */
 @SpringBootTest(
     classes = [ExistingEndpointsTest.WebTestConfig::class],
@@ -52,29 +27,7 @@ import java.net.http.HttpResponse
         "octopus-security.roles.ROLE_PROVISIONER=CREATE_REPOSITORIES",
     ],
 )
-@ImportAutoConfiguration(
-    ServletWebServerFactoryAutoConfiguration::class,
-    DispatcherServletAutoConfiguration::class,
-    WebMvcAutoConfiguration::class,
-    HttpMessageConvertersAutoConfiguration::class,
-    JacksonAutoConfiguration::class,
-    MultipartAutoConfiguration::class,
-    SecurityAutoConfiguration::class,
-    SecurityFilterAutoConfiguration::class,
-)
-class ProvisioningUploadLimitTest {
-    @LocalServerPort
-    private var port = 0
-
-    @MockBean
-    private lateinit var vcsManager: VcsManager
-
-    @MockBean
-    private lateinit var authServerClient: AuthServerClient
-
-    @MockBean
-    private lateinit var jwtDecoder: JwtDecoder
-
+class ProvisioningUploadLimitTest : RealTomcatProvisioningTest() {
     private fun upload(
         fileSize: Int,
         token: String? = "provisioner",
@@ -83,40 +36,15 @@ class ProvisioningUploadLimitTest {
         sshUrl: String? = ALLOWED_URL,
         resetService: Boolean = true,
     ): HttpResponse<String> {
-        doAnswer {
-            Jwt
-                .withTokenValue(it.getArgument(0))
-                .header("alg", "none")
-                .subject("u")
-                .build()
-        }.`when`(jwtDecoder).decode(anyString())
-        `when`(authServerClient.getUserInfo("provisioner")).thenReturn(UserInfo(listOf("PROVISIONER"), emptyList()))
-        `when`(authServerClient.getUserInfo("stranger")).thenReturn(UserInfo(listOf("SOMETHING_ELSE"), emptyList()))
-        val service = GiteaService(
-            serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a"))),
-            mock(GiteaClient::class.java),
-        )
-        if (resetService) `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
-        val boundary = "test-boundary"
-        val body = ByteArrayOutputStream()
-            .apply {
-                fun text(value: String) = write(value.toByteArray(Charsets.ISO_8859_1))
-                listOf("marker" to "m-1", "branch" to "main").forEach { (name, value) ->
-                    text("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
-                }
-                val fileAttribute = filename?.let { "; filename=\"$it\"" }.orEmpty()
-                text("--$boundary\r\nContent-Disposition: form-data; name=\"content\"$fileAttribute\r\n")
-                text("Content-Type: application/zip\r\n\r\n")
-                write(content)
-                text("\r\n--$boundary--\r\n")
-            }.toByteArray()
+        stubAuthAndService(resetService)
+        val body = multipartBody(content, filename)
         val request = HttpRequest
             .newBuilder(
                 URI(
                     "http://localhost:$port/rest/api/2/repository" +
                         sshUrl?.let { "?sshUrl=" + URLEncoder.encode(it, Charsets.UTF_8) }.orEmpty(),
                 ),
-            ).header("Content-Type", "multipart/form-data; boundary=$boundary")
+            ).header("Content-Type", "multipart/form-data; boundary=$BOUNDARY")
             .header("Accept", "application/json")
             .apply { token?.let { header("Authorization", "Bearer $it") } }
             .POST(HttpRequest.BodyPublishers.ofByteArray(body))
@@ -193,7 +121,5 @@ class ProvisioningUploadLimitTest {
 
     private companion object {
         const val TOO_LARGE = 4 * 1024
-        const val ALLOWED_URL = "ssh://git@gitea.example.org/team-a/repo.git"
-        const val OTHER_URL = "ssh://git@gitea.example.org/other/repo.git"
     }
 }
