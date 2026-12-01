@@ -113,7 +113,8 @@ class WebSecurityConfig(
         }
 
     /**
-     * Signature, expiry and issuer are checked; the issuer comes from `auth-server.url` and `auth-server.realm`.
+     * Signature, expiry and issuer are checked; the issuer is `auth-server.url` + `/realms/` + `auth-server.realm`,
+     * as the library derives it for its OpenID discovery.
      * The key set is fetched on first use, not at startup.
      */
     @Bean
@@ -123,7 +124,7 @@ class WebSecurityConfig(
         if (url.isNullOrBlank() || realm.isNullOrBlank()) {
             throw BeanInitializationException("auth-server.url and auth-server.realm must both be set (got url='$url', realm='$realm')")
         }
-        val issuer = "${url.trimEnd('/')}/realms/$realm"
+        val issuer = checkNotNull(authServerProperties.issuerUrl)
         return NimbusJwtDecoder.withJwkSetUri("$issuer/protocol/openid-connect/certs").build().apply {
             setJwtValidator(DelegatingOAuth2TokenValidator(JwtValidators.createDefault(), JwtIssuerValidator(issuer)))
         }
