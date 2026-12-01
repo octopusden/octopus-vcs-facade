@@ -169,7 +169,8 @@ class RepositoryCreator(
      * The push failed. A rejection means the branch was taken in the meantime (ours finished by another request,
      * or someone else's); any other failure may have left the commit there all the same. So the state is read, and
      * decides: our commit is a `200`, someone else's content or description a `409`, and a repository still empty
-     * after the reads is the push's failure (`502`). If the reads fail too, the push failure is what is reported.
+     * after the reads is the push's failure (`502`). If the reads fail too, the state is unknown and the answer is a
+     * `500`, with the push failure as its cause.
      */
     private fun settleFailedPush(
         provider: ProvisioningProvider,
@@ -259,8 +260,10 @@ private const val EMPTY_MESSAGE = "The repository is there, empty and marked, bu
 private fun emptyAfter(failure: Exception) = RepositoryEmptyException(EMPTY_MESSAGE).also { it.initCause(failure) }
 
 /**
- * Reads the state after a failed push. A failure of the read does not replace the push failure: that stays the
- * cause of the answer, with the read failure suppressed.
+ * Reads the state after a failed push. If the read fails, the state is unknown (the push may have landed), so
+ * the answer is a plain failure, not [RepositoryEmptyException]: the push failure stays its cause, with the read
+ * failure suppressed. It is an [IllegalStateException], so that a provider's "not found" among the causes cannot
+ * answer 404.
  */
 @Suppress("TooGenericExceptionCaught")
 private fun readAfter(
@@ -270,7 +273,9 @@ private fun readAfter(
     try {
         read()
     } catch (readFailure: Exception) {
-        throw emptyAfter(failure).also { it.addSuppressed(readFailure) }
+        val outcome = if (failure is PushRejectedException) "was rejected" else "failed"
+        throw IllegalStateException("The push $outcome and the state of the repository could not be read", failure)
+            .also { it.addSuppressed(readFailure) }
     }
 
 private fun conflictAfter(

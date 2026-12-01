@@ -182,8 +182,9 @@ If the answer is lost or the client times out, send the same request again.
   `404`.
 * A failed push, rejected (the branch was taken in the meantime) or lost on the way, reads the state again, up to 6
   times 500 ms apart while the repository looks empty, and answers by what it finds, writing nothing more. A push
-  whose acknowledgement was lost, but whose commit is there, therefore answers `200`. If the reads fail too, the answer
-  is `502` with the push failure as its cause:
+  whose acknowledgement was lost, but whose commit is there, therefore answers `200`. If the reads fail too, the state is
+  unknown and the answer is `500` (the push may have landed; a repeat is safe), with the push failure as its cause. `502`
+  only when the reads show the repository still ours and empty:
 
   | State after the reads                                          | Result                      |
   |----------------------------------------------------------------|-----------------------------|

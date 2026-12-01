@@ -119,7 +119,7 @@ Read the state first, then:
     fails, rejected or not, read again and decide by the state, writing nothing more. A failure
     that is not a rejection may still have left the commit there (the provider took the push and
     only the acknowledgement was lost), so it is settled the same way; if the reads fail too, the
-    push failure is the cause reported (`502`) and the read failure is suppressed. Our trailer on the root →
+    state is unknown, so the answer is `500` (not `502`: the push may have landed), with the push failure as the cause and the read failure suppressed; a repeat settles it. Our trailer on the root →
     `200`; our marker, still empty → `502 REPOSITORY_EMPTY`; another description → `409
     REPOSITORY_EXISTS`; missing → `409 REPOSITORY_CONFLICT` ("the push was rejected, or failed, and
     the repository is no longer there"); otherwise → `409 REPOSITORY_CONFLICT`. Two identical creates at the same
@@ -273,6 +273,7 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 | Not ours | 409 | `REPOSITORY_EXISTS` |
 | Ours, content not ours | 409 | `REPOSITORY_CONFLICT` |
 | Created, push failed, repository still empty after the reads | 502 | `REPOSITORY_EMPTY` |
+| Push failed or rejected and the state could not be read afterwards | 500 | `OTHER` |
 | Push failed, first commit is ours (acknowledgement lost) | 200 | |
 | Push rejected or failed, repository now described by someone else | 409 | `REPOSITORY_EXISTS` |
 | Push rejected or failed, repository gone | 409 | `REPOSITORY_CONFLICT` |
