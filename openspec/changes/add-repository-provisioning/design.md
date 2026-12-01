@@ -168,7 +168,9 @@ Before anything is written, and before the repository is created:
 - no two entries have the same path; a directory entry carries no data, follows the same path
   rules, and may be named once (a directory only implied by files below it is fine);
 - the upload is at most `vcs-facade.provisioning.max-content-size` (default 50 MB); Spring's
-  multipart limits are set to match, and a larger upload answers `413`;
+  multipart limits are set to match, and a larger upload answers `413`. Tomcat's `maxSwallowSize` is set to twice
+  the request limit (at least its 2 MB default), so a rejection sent before the body is read still reaches a client
+  that is writing it; far beyond that, Tomcat closes the connection;
 - **zip-bomb guard:** the entries inflate to at most 10 × `max-content-size` in total, checked
   against the bytes actually read, not only the sizes the zip declares, and there are at most
   100,000 entries.

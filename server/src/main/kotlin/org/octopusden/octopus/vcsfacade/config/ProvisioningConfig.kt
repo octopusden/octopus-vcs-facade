@@ -1,8 +1,12 @@
 package org.octopusden.octopus.vcsfacade.config
 
 import jakarta.servlet.MultipartConfigElement
+import org.apache.coyote.http11.AbstractHttp11Protocol
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
 import org.octopusden.octopus.vcsfacade.service.ContentValidator
+import org.springframework.boot.web.embedded.tomcat.TomcatConnectorCustomizer
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
+import org.springframework.boot.web.server.WebServerFactoryCustomizer
 import org.springframework.boot.web.servlet.MultipartConfigFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -39,10 +43,33 @@ class ProvisioningConfig {
     @Bean
     fun multipartResolver(): MultipartResolver = StandardServletMultipartResolver().apply { setResolveLazily(true) }
 
+    /**
+     * Tomcat reads and throws away up to `maxSwallowSize` bytes of a request body it did not read before it answers,
+     * and drops the connection beyond that; a client that is still writing then sees a broken pipe instead of the
+     * 401, 403, 400 or 413. The limit is twice the request limit, so an upload up to twice too large still gets its
+     * answer, and never less than Tomcat's own default. Left as it is while provisioning is off.
+     */
+    @Bean
+    fun swallowLimit(properties: ProvisioningProperties): WebServerFactoryCustomizer<TomcatServletWebServerFactory> =
+        WebServerFactoryCustomizer { factory ->
+            factory.addConnectorCustomizers(
+                TomcatConnectorCustomizer { connector ->
+                    (connector.protocolHandler as? AbstractHttp11Protocol<*>)?.maxSwallowSize = maxSwallowSize(properties)
+                },
+            )
+        }
+
     @Bean
     fun contentValidator(properties: ProvisioningProperties): ContentValidator = ContentValidator(properties.maxContentSize.toBytes())
 
     companion object {
         private const val REQUEST_OVERHEAD_BYTES = 64L * 1024
+        private const val TOMCAT_DEFAULT_SWALLOW_BYTES = 2L * 1024 * 1024
+
+        /** The `maxSwallowSize` for [properties]. */
+        internal fun maxSwallowSize(properties: ProvisioningProperties): Int =
+            maxOf(TOMCAT_DEFAULT_SWALLOW_BYTES, 2 * (properties.maxContentSize.toBytes() + REQUEST_OVERHEAD_BYTES))
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
     }
 }
