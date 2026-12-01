@@ -1,6 +1,5 @@
 package org.octopusden.octopus.vcsfacade.security
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -13,7 +12,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher
  * This chain matches no request, so every request passes without any security filter.
  */
 @Configuration
-@ConditionalOnProperty(name = ["vcs-facade.provisioning.enabled"], havingValue = "false", matchIfMissing = true)
+@ConditionalOnProvisioningDisabled
 class AnonymousSecurityConfig {
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain = http.securityMatcher(RequestMatcher { false }).build()
