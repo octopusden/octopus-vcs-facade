@@ -152,7 +152,7 @@ class ProvisioningUploadLimitTest {
 
     @Test
     fun `an over-limit upload without the permission answers 403, not 413`() {
-        assertAnswer(upload(fileSize = TOO_LARGE, token = "stranger"), 403)
+        assertAnswer(upload(fileSize = TOO_LARGE, token = "stranger"), 403, "FORBIDDEN")
     }
 
     @Test
@@ -162,7 +162,7 @@ class ProvisioningUploadLimitTest {
 
     @Test
     fun `an over-limit upload without an sshUrl answers 403 without the permission and 400 with it`() {
-        assertAnswer(upload(fileSize = TOO_LARGE, token = "stranger", sshUrl = null), 403)
+        assertAnswer(upload(fileSize = TOO_LARGE, token = "stranger", sshUrl = null), 403, "FORBIDDEN")
         assertAnswer(upload(fileSize = TOO_LARGE, sshUrl = null), 400, "INVALID_REQUEST")
     }
 
@@ -188,7 +188,7 @@ class ProvisioningUploadLimitTest {
 
     @Test
     fun `an upload over the limit without a token is still 401`() {
-        assertEquals(401, upload(fileSize = 4 * 1024, token = null).statusCode())
+        assertAnswer(upload(fileSize = 4 * 1024, token = null), 401, "UNAUTHORIZED")
     }
 
     private companion object {

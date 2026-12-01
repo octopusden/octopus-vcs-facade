@@ -96,6 +96,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
         create()
             .andExpect(status().isUnauthorized)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
             .andExpect(jsonPath("$.errorMessage").isNotEmpty)
     }
 
@@ -104,6 +105,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
         create(stranger)
             .andExpect(status().isForbidden)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"))
             .andExpect(jsonPath("$.errorMessage").isNotEmpty)
     }
 
