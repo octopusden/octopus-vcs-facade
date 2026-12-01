@@ -45,7 +45,8 @@ any write after the first commit; providers other than Bitbucket and Gitea.
 
 ### D2. The marker
 
-- An opaque string from the caller: non-blank, a single line, no leading or trailing whitespace,
+- An opaque string from the caller: non-blank, a single line of printable characters (no control or line-separator
+  characters, so the trailer can be read back), no leading or trailing whitespace,
   at most 255 characters (taken as the smaller description limit of the two providers; the ft
   suite stores a 255-character marker on both). Surrounding whitespace is refused rather than
   trimmed, so the description and the trailer can both be compared exactly.

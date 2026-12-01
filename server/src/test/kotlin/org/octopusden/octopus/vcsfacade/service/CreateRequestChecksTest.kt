@@ -23,6 +23,18 @@ class CreateRequestChecksTest {
         assertThrows(InvalidRequestException::class.java) { CreateRequestChecks.validate(marker, "main") }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["a\u0085b", "a\u2028b", "a\u2029b", "a\u0000b", "a\tb", "a\u007fb", "a\u001bb", "a\u0080b"])
+    fun `a marker with a control or line separator character is rejected without echoing it`(marker: String) {
+        val exception = assertThrows(InvalidRequestException::class.java) { CreateRequestChecks.validate(marker, "main") }
+        assertEquals("The marker must be a single line of printable characters", exception.message)
+    }
+
+    @Test
+    fun `ordinary non-ASCII text and inner spaces are fine in a marker`() {
+        assertEquals("caf\u00e9 \u65e5\u672c  x" to "main", CreateRequestChecks.validate("caf\u00e9 \u65e5\u672c  x", "main"))
+    }
+
     @Test
     fun `a marker over 255 characters is rejected, 255 is fine`() {
         val exception = assertThrows(InvalidRequestException::class.java) { CreateRequestChecks.validate("m".repeat(256), "main") }

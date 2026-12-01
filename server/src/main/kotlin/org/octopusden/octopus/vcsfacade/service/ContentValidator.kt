@@ -255,16 +255,17 @@ class ContentValidator internal constructor(
 private const val MAX_NAME_IN_MESSAGE = 200
 private const val HEX = 16
 private const val HEX_DIGITS = 4
-private val LINE_BREAKS = setOf('\u007f', '\u0085', '\u2028', '\u2029')
 
 /**
  * The name as it may appear in a message: entry names come from the caller, so control characters and line or
  * paragraph separators are written out, and a very long name is cut.
  */
+internal fun Char.isUnprintable() = Character.isISOControl(this) || this == '\u2028' || this == '\u2029'
+
 internal fun String.escaped(): String {
     val builder = StringBuilder()
     for (char in take(MAX_NAME_IN_MESSAGE)) {
-        if (char < ' ' || char in LINE_BREAKS) {
+        if (char.isUnprintable()) {
             builder.append("\\u").append(char.code.toString(HEX).padStart(HEX_DIGITS, '0'))
         } else {
             builder.append(char)

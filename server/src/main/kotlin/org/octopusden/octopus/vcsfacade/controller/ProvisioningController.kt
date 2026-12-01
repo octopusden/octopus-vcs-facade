@@ -144,9 +144,10 @@ class ProvisioningController(
         @RequestAttribute(ProvisioningWebConfig.TARGET_ATTRIBUTE) target: ProvisioningTarget,
         // Optional here so an upload over the limit, whose parts are then unreadable, answers 413 and not 400.
         @Parameter(
-            description = "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): non-blank, one line, " +
-                "no leading or trailing whitespace, at most 255 characters. Stored as the repository description " +
-                "and as a trailer of the root commit",
+            description =
+                "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): non-blank, " +
+                    "one line of printable characters, no leading or trailing whitespace, at most 255 characters. " +
+                    "Stored as the repository description and as a trailer of the root commit",
         )
         @RequestParam("marker", required = false) marker: String?,
         @Parameter(
