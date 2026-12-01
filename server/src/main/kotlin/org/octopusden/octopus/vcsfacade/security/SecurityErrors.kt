@@ -12,10 +12,11 @@ import org.springframework.http.MediaType
 fun HttpServletResponse.writeError(
     objectMapper: ObjectMapper,
     status: Int,
+    errorCode: VcsFacadeErrorCode,
     message: String,
 ) {
     this.status = status
     contentType = MediaType.APPLICATION_JSON_VALUE
     characterEncoding = "UTF-8"
-    writer.write(objectMapper.writeValueAsString(ErrorResponse(VcsFacadeErrorCode.OTHER, message)))
+    writer.write(objectMapper.writeValueAsString(ErrorResponse(errorCode, message)))
 }

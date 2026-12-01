@@ -12,9 +12,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.octopusden.octopus.vcsfacade.client.common.dto.GroupExistence
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
+import org.octopusden.octopus.vcsfacade.client.common.exception.ForbiddenException
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
 import org.octopusden.octopus.vcsfacade.client.common.exception.NotFoundException
 import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
+import org.octopusden.octopus.vcsfacade.client.common.exception.UnauthorizedException
 import org.octopusden.octopus.vcsfacade.client.common.exception.VcsFacadeException
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
@@ -100,6 +102,8 @@ class ProvisioningReadClientTest {
         "INVALID_REQUEST,400,INVALID_REQUEST",
         "TARGET_NOT_ALLOWED,403,TARGET_NOT_ALLOWED",
         "NOT_FOUND,404,NOT_FOUND",
+        "UNAUTHORIZED,401,UNAUTHORIZED",
+        "FORBIDDEN,403,FORBIDDEN",
     )
     fun `error codes decode to their exception`(
         code: String,
@@ -112,6 +116,8 @@ class ProvisioningReadClientTest {
         val expectedType = when (expected) {
             "INVALID_REQUEST" -> InvalidRequestException::class.java
             "TARGET_NOT_ALLOWED" -> TargetNotAllowedException::class.java
+            "UNAUTHORIZED" -> UnauthorizedException::class.java
+            "FORBIDDEN" -> ForbiddenException::class.java
             else -> NotFoundException::class.java
         }
         assertEquals(expectedType, exception.javaClass)

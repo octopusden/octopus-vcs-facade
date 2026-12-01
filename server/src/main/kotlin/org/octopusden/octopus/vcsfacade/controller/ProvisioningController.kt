@@ -43,12 +43,12 @@ import org.springframework.web.bind.annotation.RestController
     ),
     ApiResponse(
         responseCode = "401",
-        description = "No token, or the token is rejected",
+        description = "UNAUTHORIZED: no token, or the token is rejected",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),
     ApiResponse(
         responseCode = "403",
-        description = "The token lacks the CREATE_REPOSITORIES permission, or TARGET_NOT_ALLOWED: " +
+        description = "FORBIDDEN: the token lacks the CREATE_REPOSITORIES permission; or TARGET_NOT_ALLOWED: " +
             "the VCS has no provisioning credential or the group is not in its allow-list",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),

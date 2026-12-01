@@ -75,6 +75,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             call(path)
                 .andExpect(status().isUnauthorized)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.errorMessage").isNotEmpty)
         }
     }
@@ -96,6 +97,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
                     .header("Authorization", "Bearer not-a-jwt"),
             ).andExpect(status().isUnauthorized)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"))
             .andExpect(jsonPath("$.errorMessage").isNotEmpty)
     }
 
@@ -105,6 +107,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             call(path, stranger)
                 .andExpect(status().isForbidden)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"))
                 .andExpect(jsonPath("$.errorMessage").isNotEmpty)
         }
     }
@@ -267,7 +270,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
         serveAllowedGroup()
         call("/rest/api/2/groups", stranger, "ssh://git@gitea.example.org/other/repo.git")
             .andExpect(status().isForbidden)
-            .andExpect(jsonPath("$.errorCode").value("OTHER"))
+            .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"))
     }
 
     /**

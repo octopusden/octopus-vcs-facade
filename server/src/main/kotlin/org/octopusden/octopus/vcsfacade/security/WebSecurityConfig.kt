@@ -8,6 +8,7 @@ import org.octopusden.cloud.commons.security.config.AuthServerProperties
 import org.octopusden.cloud.commons.security.config.CloudCommonWebSecurityConfig
 import org.octopusden.cloud.commons.security.config.SecurityProperties
 import org.octopusden.cloud.commons.security.converter.UserInfoGrantedAuthoritiesConverter
+import org.octopusden.octopus.vcsfacade.client.common.dto.VcsFacadeErrorCode
 import org.springframework.beans.factory.BeanInitializationException
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -82,13 +83,33 @@ class WebSecurityConfig(
     @Bean
     fun jsonAuthenticationEntryPoint(): AuthenticationEntryPoint =
         AuthenticationEntryPoint { _: HttpServletRequest, response: HttpServletResponse, ex: AuthenticationException ->
-            response.writeError(objectMapper, HttpServletResponse.SC_UNAUTHORIZED, ex.localizedMessage.orEmpty().ifBlank { "Unauthorized" })
+            response
+                .writeError(
+                    objectMapper,
+                    HttpServletResponse.SC_UNAUTHORIZED,
+                    VcsFacadeErrorCode.UNAUTHORIZED,
+                    ex.localizedMessage
+                        .orEmpty()
+                        .ifBlank {
+                            "Unauthorized"
+                        },
+                )
         }
 
     @Bean
     fun jsonAccessDeniedHandler(): AccessDeniedHandler =
         AccessDeniedHandler { _: HttpServletRequest, response: HttpServletResponse, ex: AccessDeniedException ->
-            response.writeError(objectMapper, HttpServletResponse.SC_FORBIDDEN, ex.localizedMessage.orEmpty().ifBlank { "Forbidden" })
+            response
+                .writeError(
+                    objectMapper,
+                    HttpServletResponse.SC_FORBIDDEN,
+                    VcsFacadeErrorCode.FORBIDDEN,
+                    ex.localizedMessage
+                        .orEmpty()
+                        .ifBlank {
+                            "Forbidden"
+                        },
+                )
         }
 
     /**

@@ -74,8 +74,8 @@ A missing group or repository is a normal `200` answer. Errors:
 | Status | Cause                                                                                                                       |
 |--------|-----------------------------------------------------------------------------------------------------------------------------|
 | 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL.                              |
-| 401    | No token, or the token is rejected.                                                                                         |
-| 403    | The token lacks `CREATE_REPOSITORIES`, or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
+| 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
+| 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
 | 5xx    | The VCS could not be read. This is never answered as "missing".                                                             |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
