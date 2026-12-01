@@ -126,7 +126,7 @@ Read the state first, then:
 ### D5. The push
 
 - **No working tree.** The commit is built in a temporary bare repository on disk: each zip
-  entry is streamed into a blob with JGit's `ObjectInserter`, the tree is built with `DirCache`
+  entry is streamed from the stored upload (a temporary file, D6) into a blob with JGit's `ObjectInserter`, the tree is built with `DirCache`
   using the entry's mode (`100644`, `100755` when the zip marks it executable, `120000` for a
   symlink), and one
   parentless commit is made. Nothing is unpacked to the filesystem, so modes come out exact on
@@ -175,7 +175,9 @@ Before anything is written, and before the repository is created:
   multipart limits are set to match, and a larger upload answers `413`. Tomcat's `maxSwallowSize` is set to twice
   the request limit (at least its 2 MB default), so a rejection sent before the body is read still reaches a client
   that is writing it; far beyond that, Tomcat closes the connection;
-- **zip-bomb guard:** the central directory is counted straight from the zip, before the zip library reads it, and
+- the upload is stored in a temporary file and read from there, so it does not sit on the heap; the file is deleted
+  in every outcome, and nothing is unpacked to the file system;
+- **zip-bomb guard:** the central directory is counted straight from the file, before the zip library reads it, and
   refused above 100,000 entries whatever count it states; the entries inflate to at most 10 × `max-content-size` in total, checked
   against the bytes actually read, not only the sizes the zip declares, and there are at most
   100,000 entries.

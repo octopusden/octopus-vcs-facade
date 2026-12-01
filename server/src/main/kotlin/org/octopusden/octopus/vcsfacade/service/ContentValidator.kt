@@ -3,16 +3,16 @@ package org.octopusden.octopus.vcsfacade.service
 import org.apache.commons.compress.archivers.zip.UnicodePathExtraField
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile
-import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import org.octopusden.octopus.vcsfacade.exception.ContentTooLargeException
 import org.octopusden.octopus.vcsfacade.service.ZipContentEntry.Type
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.CharacterCodingException
+import java.nio.file.Path
 
 /**
- * Checks an uploaded zip before anything is created (design D6), reading it once, in memory:
+ * Checks an uploaded zip before anything is created (design D6), reading it once from the file it was stored in:
  *
  * - it opens as a zip;
  * - no entry has a `.git` path segment, is absolute, or leaves the root once `..` and `\` are resolved;
@@ -32,24 +32,26 @@ class ContentValidator internal constructor(
     constructor(maxContentBytes: Long, maxEntries: Int = MAX_ENTRIES) : this(maxContentBytes, maxEntries, SymlinkChains.MAX_STEPS)
 
     /**
-     * @throws ContentTooLargeException when [content] is over the size limit
+     * Checks the zip stored in [file]. The returned [ValidatedZip] owns the file and deletes it when closed; when this
+     * throws, the file is left to the caller.
+     *
+     * @throws ContentTooLargeException when [file] is over the size limit
      * @throws InvalidContentException naming the first offending entry
      */
-    fun validate(content: ByteArray): ValidatedZip {
-        if (content.size > maxContentBytes) {
-            throw ContentTooLargeException("The content is ${content.size} bytes, the limit is $maxContentBytes")
+    fun validate(file: Path): ValidatedZip = validate(ZipSource.OfFile(file))
+
+    internal fun validate(content: ByteArray): ValidatedZip = validate(ZipSource.OfBytes(content))
+
+    private fun validate(source: ZipSource): ValidatedZip {
+        if (source.size > maxContentBytes) {
+            throw ContentTooLargeException("The content is ${source.size} bytes, the limit is $maxContentBytes")
         }
-        CentralDirectoryScan(maxEntries).check(SeekableInMemoryByteChannel(content))
-        val zip = try {
-            ZipFile.builder().setSeekableByteChannel(SeekableInMemoryByteChannel(content)).get()
-        } catch (expected: IOException) {
-            throw InvalidContentException("The content is not a zip file that can be opened")
-        }
-        return zip.use { collect(content, it) }
+        CentralDirectoryScan(maxEntries).check(source)
+        return source.openZip().use { collect(source, it) }
     }
 
     private fun collect(
-        content: ByteArray,
+        source: ZipSource,
         zip: ZipFile,
     ): ValidatedZip {
         val state = Collected()
@@ -65,7 +67,7 @@ class ContentValidator internal constructor(
         SymlinkChains(state.paths, maxSymlinkSteps).firstViolation()?.let {
             throw reject(it.entry, "is a symlink whose target '${it.target.escaped()}' ${it.problem}")
         }
-        return ValidatedZip(content, state.entries, state.namesInZip)
+        return ValidatedZip(source, state.entries, state.namesInZip)
     }
 
     /** What [read] found: the number of bytes the entry holds, and its content up to the `keep` limit. */
@@ -117,7 +119,7 @@ class ContentValidator internal constructor(
         keep: Long,
     ): EntryRead {
         state.declaredTotal += maxOf(entry.size, 0)
-        if (state.declaredTotal > maxContentBytes * UNCOMPRESSED_FACTOR) throw tooBig(entry.name)
+        if (state.declaredTotal > maxContentBytes * UNCOMPRESSED_FACTOR) throw tooBig(entry.name, maxContentBytes * UNCOMPRESSED_FACTOR)
         val read = read(zip, entry, state, keep)
         if (entry.size >= 0 && entry.size != read.size) {
             throw reject(entry.name, "holds ${read.size} bytes, not the ${entry.size} its header says")
@@ -145,7 +147,11 @@ class ContentValidator internal constructor(
                 if (read < 0) break
                 total += read
                 state.actualTotal += read
-                if (state.actualTotal > maxContentBytes * UNCOMPRESSED_FACTOR) throw tooBig(entry.name)
+                if (state.actualTotal >
+                    maxContentBytes * UNCOMPRESSED_FACTOR
+                ) {
+                    throw tooBig(entry.name, maxContentBytes * UNCOMPRESSED_FACTOR)
+                }
                 if (total <= keep) kept.write(buffer, 0, read)
             }
         }
@@ -217,11 +223,6 @@ class ContentValidator internal constructor(
     private class PathProblem(
         val problem: String,
     ) : Exception(problem)
-
-    private fun tooBig(entry: String) =
-        InvalidContentException(
-            "Entry '${entry.escaped()}' makes the uncompressed size exceed ${maxContentBytes * UNCOMPRESSED_FACTOR} bytes",
-        )
 
     companion object {
         const val MAX_ENTRIES = 100_000
@@ -307,3 +308,8 @@ private fun garbledName(entry: ZipArchiveEntry): Boolean {
         }
     return source != null && strictUtf8(source) == null
 }
+
+private fun tooBig(
+    entry: String,
+    limit: Long,
+) = InvalidContentException("Entry '${entry.escaped()}' makes the uncompressed size exceed $limit bytes")
