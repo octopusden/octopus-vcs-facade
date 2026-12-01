@@ -44,7 +44,8 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher
  */
 @Configuration
 @ConditionalOnProvisioningEnabled
-@Import(AuthServerClient::class)
+// The normalizer is a post-processor with no dependencies, so it is registered before AuthServerProperties is created.
+@Import(AuthServerClient::class, AuthServerUrlNormalizer::class)
 class WebSecurityConfig(
     private val authServerClient: AuthServerClient,
     private val authServerProperties: AuthServerProperties,
