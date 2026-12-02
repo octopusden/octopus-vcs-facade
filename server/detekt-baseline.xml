@@ -2,7 +2,7 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ClassOrdering:IndexerServiceImpl.kt$IndexerServiceImpl$private val repositoryScanQueue = mutableMapOf&lt;RepositoryInfoDocument, Future&lt;*&gt;&gt;()</ID>
+    <ID>ClassOrdering:IndexerServiceImpl.kt$IndexerServiceImpl$private val repositoryScanQueue = mutableMapOf&lt;String, Future&lt;*&gt;&gt;()</ID>
     <ID>ClassOrdering:IssueKeyParser.kt$IssueKeyParser$private val issueKeyFindRegex = "(?:^|[^_A-Z0-9])($ISSUE_KEY_PATTERN)".toRegex()</ID>
     <ID>ClassOrdering:VcsServiceSshUrlParsingTest.kt$VcsServiceSshUrlParsingTest$private fun createService( sshUrl: String, type: VcsServiceType, ): VcsService</ID>
     <ID>ComplexCondition:IndexerController.kt$IndexerController$( event == "pull_request" &amp;&amp; (eventType == "pull_request" || eventType == "pull_request_assign" || eventType == "pull_request_review_request") ) || (event == "pull_request_approved" &amp;&amp; eventType == "pull_request_review_approved") || (event == "pull_request_rejected" &amp;&amp; eventType == "pull_request_review_rejected")</ID>
@@ -19,6 +19,7 @@
     <ID>SwallowedException:BitbucketService.kt$BitbucketService$e: NotFoundException</ID>
     <ID>SwallowedException:GiteaService.kt$GiteaService$e: NotFoundException</ID>
     <ID>TooGenericExceptionCaught:IndexerServiceImpl.kt$IndexerServiceImpl$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LeaderElectionService.kt$LeaderElectionService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VcsManagerImpl.kt$VcsManagerImpl$e: Exception</ID>
     <ID>TooGenericExceptionThrown:BaseVcsFacadeUnitTest.kt$BaseVcsFacadeUnitTest.Companion$throw Exception("System property 'test.vcs-facade-host' must be defined")</ID>
     <ID>TooGenericExceptionThrown:BaseVcsFacadeUnitTest.kt$BaseVcsFacadeUnitTest.Companion$throw Exception("System property 'test.vcs-host' must be defined")</ID>

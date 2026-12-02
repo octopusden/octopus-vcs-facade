@@ -1,7 +1,9 @@
 package org.octopusden.octopus.vcsfacade.service.impl
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -25,6 +27,9 @@ import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.service.OpenSearchService
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.octopusden.octopus.vcsfacade.service.VcsService
+import org.octopusden.octopus.vcsfacade.service.impl.LeaderElectionService
+import org.redisson.api.RLock
+import org.redisson.api.RedissonClient
 import org.springframework.core.task.AsyncTaskExecutor
 import java.util.Date
 
@@ -33,6 +38,9 @@ class IndexerServiceImplTest {
     private lateinit var openSearchService: OpenSearchService
     private lateinit var vcsService: VcsService
     private lateinit var indexerService: IndexerServiceImpl
+    private lateinit var leaderElection: LeaderElectionService
+    private lateinit var redissonClient: RedissonClient
+    private lateinit var rlock: RLock
     private lateinit var repositoryDocument: RepositoryDocument
     private lateinit var repository: Repository
 
@@ -41,11 +49,17 @@ class IndexerServiceImplTest {
         vcsManager = mock(VcsManager::class.java)
         openSearchService = mock(OpenSearchService::class.java)
         vcsService = mock(VcsService::class.java)
+        redissonClient = mock(RedissonClient::class.java)
+        rlock = mock(RLock::class.java)
+        doReturn(rlock).`when`(redissonClient).getLock(any<String>())
+        doReturn(true).`when`(rlock).tryLock()
+        doReturn(true).`when`(rlock).isHeldByCurrentThread()
+        leaderElection = LeaderElectionService(redissonClient)
         indexerService = IndexerServiceImpl(
             vcsManager,
             openSearchService,
             mock(AsyncTaskExecutor::class.java),
-            true,
+            leaderElection,
         )
         repositoryDocument = RepositoryDocument(
             VCS_SERVICE_ID,
@@ -86,7 +100,7 @@ class IndexerServiceImplTest {
 
         indexerService.scan(repositoryDocument)
 
-        verify(openSearchService, times(1)).saveRepositoriesInfo(anyArg())
+        verify(openSearchService, times(2)).saveRepositoriesInfo(anyArg())
         verify(openSearchService, times(1)).saveRefs(anyArg())
         verify(openSearchService, never()).deleteRefsByIds(anyArg())
         verify(openSearchService, times(1)).saveCommits(anyArg())
@@ -105,7 +119,7 @@ class IndexerServiceImplTest {
 
         indexerService.scan(repositoryDocument)
 
-        val info = savedInfos.single()
+        val info = savedInfos.last()
         assertFalse(info.scanRequired)
         assertNotNull(info.lastScanAt)
         verify(openSearchService, never()).saveCommits(anyArg())
@@ -119,7 +133,7 @@ class IndexerServiceImplTest {
 
         indexerService.scan(repositoryDocument)
 
-        assertTrue(savedInfos.single().scanRequired)
+        assertTrue(savedInfos.last().scanRequired)
         verify(openSearchService, never()).saveCommits(anyArg())
         verify(openSearchService, never()).saveRefs(anyArg())
     }
@@ -142,6 +156,84 @@ class IndexerServiceImplTest {
         verify(openSearchService, times(1)).deleteRefsByIds(setOf("stale-id"))
         verify(openSearchService, times(1)).saveCommits(anyArg())
         verify(openSearchService, times(1)).savePullRequests(anyArg())
+    }
+
+    @Test
+    fun `scan skips when repository already indexed by another instance`() {
+        doReturn(RepositoryInfoDocument(repositoryDocument, false))
+            .`when`(openSearchService)
+            .findRepositoryInfoById(repositoryDocument.id)
+
+        indexerService.scan(repositoryDocument)
+
+        verify(openSearchService, never()).saveRepositoriesInfo(anyArg())
+        verify(openSearchService, never()).saveCommits(anyArg())
+        verify(openSearchService, never()).saveRefs(anyArg())
+    }
+
+    @Test
+    fun `scan preserves rescan request received during execution`() {
+        val savedInfos = captureSavedRepositoryInfos()
+        doReturn(RepositoryInfoDocument(repositoryDocument, true))
+            .`when`(openSearchService)
+            .findRepositoryInfoById(repositoryDocument.id)
+
+        indexerService.scan(repositoryDocument)
+
+        val consume = savedInfos[0]
+        assertFalse(consume.scanRequired)
+        assertNull(consume.lastScanAt)
+
+        val complete = savedInfos[1]
+        assertTrue(complete.scanRequired)
+        assertNotNull(complete.lastScanAt)
+    }
+
+    @Test
+    fun `scan completes normally with no rescan request`() {
+        val savedInfos = captureSavedRepositoryInfos()
+
+        indexerService.scan(repositoryDocument)
+
+        val complete = savedInfos[1]
+        assertFalse(complete.scanRequired)
+        assertNotNull(complete.lastScanAt)
+    }
+
+    @Test
+    fun `scan does nothing when lock not acquired`() {
+        doReturn(false).`when`(rlock).tryLock()
+
+        indexerService.scan(repositoryDocument)
+
+        verify(openSearchService, never()).saveRepositoriesInfo(anyArg())
+        verify(openSearchService, never()).saveCommits(anyArg())
+        verify(openSearchService, never()).saveRefs(anyArg())
+    }
+
+    @Test
+    fun `scan uses repository-specific lock keys`() {
+        val keys = mutableListOf<String>()
+        doAnswer { invocation ->
+            keys.add(invocation.arguments[0] as String)
+            rlock
+        }.`when`(redissonClient).getLock(any<String>())
+
+        val otherRepoDocument = RepositoryDocument(
+            "other-service",
+            "other-group",
+            "other-repo",
+            "ssh://other.git",
+            "https://other",
+            null,
+        )
+        indexerService.scan(repositoryDocument)
+        indexerService.scan(otherRepoDocument)
+
+        assertEquals(2, keys.size)
+        assertTrue(keys[0].contains(repositoryDocument.id))
+        assertTrue(keys[1].contains(otherRepoDocument.id))
+        assertFalse(keys[0] == keys[1])
     }
 
     private fun captureSavedRepositoryInfos(): MutableList<RepositoryInfoDocument> {
