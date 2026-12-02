@@ -69,4 +69,32 @@ class ProvisioningMarkerTest {
     fun `a key that only contains the marker key does not match`() {
         assertNull(ProvisioningMarker.parse("s\n\nX-Provisioning-Marker: m-1"))
     }
+
+    @Test
+    fun `a trailer line in a subject-only message is no trailer block`() {
+        assertNull(ProvisioningMarker.parse("Subject\nProvisioning-Marker: m1"))
+        assertNull(ProvisioningMarker.parse("Provisioning-Marker: m1"))
+        assertNull(ProvisioningMarker.parse("\n\nProvisioning-Marker: m1"))
+    }
+
+    @Test
+    fun `a trailer after a subject and body`() {
+        assertEquals("m1", ProvisioningMarker.parse("Subject\n\nBody\n\nProvisioning-Marker: m1"))
+    }
+
+    @Test
+    fun `a last paragraph mixing prose and the marker is no trailer block`() {
+        assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\nProvisioning-Marker: m1"))
+        assertNull(ProvisioningMarker.parse("Subject\n\nProvisioning-Marker: m1\nSome prose"))
+    }
+
+    @Test
+    fun `a continuation line extends the value`() {
+        assertEquals("m1 and more", ProvisioningMarker.parse("Subject\n\nProvisioning-Marker: m1\n  and more"))
+    }
+
+    @Test
+    fun `a continuation line cannot start the block`() {
+        assertNull(ProvisioningMarker.parse("Subject\n\n  Provisioning-Marker: m1"))
+    }
 }
