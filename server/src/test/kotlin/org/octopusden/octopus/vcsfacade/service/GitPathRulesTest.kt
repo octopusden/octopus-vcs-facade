@@ -21,6 +21,8 @@ class GitPathRulesTest {
             ".github", ".gitkeep", ".gitignore", ".gitmodules", "git~2", "git~10", "git", ".gi t", ".git-x", ".gitx", "xgit~1",
             "aux.c", "CON",
             "a:b", ".g\u200bit", "", ".", "..", "a.git",
+            // Git folds case for ASCII only: a dotless i (U+0131) or a capital dotted I (U+0130) is not `i`.
+            ".g\u0131t", ".G\u0130T", "g\u0131t~1",
         ],
     )
     fun `names Git allows are not the git directory`(segment: String) = assertFalse(GitPathRules.isDotGit(segment), segment)
@@ -43,6 +45,8 @@ class GitPathRulesTest {
             "gitmodules", ".gitkeep", "gitmod~5", "gitmod~", "gitmod~1x", ".gitignorex", "readme", "mailmap", ".mailmapx",
             "gi7eba", "gi7eba~", "aux.c",
             ".git", "a:b", "",
+            // Unicode would fold these to the special names; Git doesn't (U+0131 dotless i, U+0130 dotted capital I).
+            ".g\u0131tmodules", ".G\u0130TATTRIBUTES", ".g\u0131tignore",
         ],
     )
     fun `other names are not special files`(segment: String) = assertFalse(GitPathRules.isSpecialFile(segment), segment)

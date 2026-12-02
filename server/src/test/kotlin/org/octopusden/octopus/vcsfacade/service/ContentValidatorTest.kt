@@ -238,6 +238,13 @@ class ContentValidatorTest {
     }
 
     @Test
+    fun `a name that only Unicode case folding makes into git is kept, as Git keeps it`() {
+        // `.gıt` has a dotless i (U+0131): Git compares ASCII case only, so this is an ordinary directory.
+        val zip = validator.validate(TestZips.zip { file(".g\u0131t/file") })
+        assertEquals(listOf(".g\u0131t/file"), zip.entries.map { it.path })
+    }
+
+    @Test
     fun `a whitespace symlink target is a file name and kept, only an empty target is missing`() {
         val zip = validator.validate(TestZips.zip { file(" ", "data").symlink("link", " ") })
         assertEquals(listOf(" ", "link"), zip.entries.map { it.path })
