@@ -6,6 +6,7 @@ import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaTag
 import org.octopusden.octopus.vcsfacade.client.common.dto.IndexReport
 import org.octopusden.octopus.vcsfacade.client.common.dto.RefType
 import org.octopusden.octopus.vcsfacade.client.common.dto.Repository
+import org.octopusden.octopus.vcsfacade.config.INDEXING_ENABLED_CONDITION
 import org.octopusden.octopus.vcsfacade.document.RepositoryDocument
 import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.dto.GiteaCreateRefEvent
@@ -32,14 +33,12 @@ import java.util.Date
 import java.util.concurrent.Future
 
 @Service
-@ConditionalOnExpression(
-    "'\${vcs-facade.opensearch.enabled:}' != 'false' && '\${valkey.enabled:}' == 'true'",
-)
+@ConditionalOnExpression(INDEXING_ENABLED_CONDITION)
 class IndexerServiceImpl(
     private val vcsManager: VcsManager,
     private val openSearchService: OpenSearchService,
     @Qualifier("opensearchIndexScanExecutor") private val opensearchIndexScanExecutor: AsyncTaskExecutor,
-    private val leaderElection: LeaderElectionService,
+    private val distributedLockService: DistributedLockService,
 ) : IndexerService {
     private fun getIndexingGiteaService(id: String) =
         vcsManager.findVcsServiceById(id)?.let {
@@ -173,7 +172,7 @@ class IndexerServiceImpl(
 
     @Scheduled(cron = "#{ @opensearchIndexScheduleRepositoriesRescanCron }")
     private fun scheduleRepositoriesRescan() =
-        leaderElection.withLeader {
+        distributedLockService.withLeaderLock {
             try {
                 val repositoriesInfo = openSearchService
                     .getRepositoriesInfo()
@@ -197,7 +196,7 @@ class IndexerServiceImpl(
 
     @Scheduled(fixedDelayString = "#{ @opensearchIndexSubmitScheduledRepositoriesScanFixedDelay }")
     private fun submitScheduledRepositoriesScan() =
-        leaderElection.withLeader {
+        distributedLockService.withLeaderLock {
             try {
                 repositoryScanQueue.filterValues { it.isDone }.keys.forEach {
                     repositoryScanQueue.remove(it)
@@ -218,7 +217,7 @@ class IndexerServiceImpl(
         } ?: log.trace("Suppress repositories scan submitting on non-leader instance")
 
     fun scan(repositoryDocument: RepositoryDocument) =
-        leaderElection.withLock(LeaderElectionService.repositoryLockKey(repositoryDocument.id)) {
+        distributedLockService.withLock(DistributedLockService.repositoryLockKey(repositoryDocument.id)) {
             try {
                 val currentInfo = openSearchService.findRepositoryInfoById(repositoryDocument.id)
                 if (currentInfo?.scanRequired == false) {
@@ -332,8 +331,9 @@ class IndexerServiceImpl(
 
     private fun consumeScanRequest(repositoryDocument: RepositoryDocument) {
         log.debug("Consume scan request for {} repository", repositoryDocument.sshUrl)
+        val lastScanAt = openSearchService.findRepositoryInfoById(repositoryDocument.id)?.lastScanAt
         openSearchService.saveRepositoriesInfo(
-            sequenceOf(RepositoryInfoDocument(repositoryDocument, false)),
+            sequenceOf(RepositoryInfoDocument(repositoryDocument, false, lastScanAt)),
         )
     }
 

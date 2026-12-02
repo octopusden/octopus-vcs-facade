@@ -19,7 +19,7 @@
     <ID>SwallowedException:BitbucketService.kt$BitbucketService$e: NotFoundException</ID>
     <ID>SwallowedException:GiteaService.kt$GiteaService$e: NotFoundException</ID>
     <ID>TooGenericExceptionCaught:IndexerServiceImpl.kt$IndexerServiceImpl$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:LeaderElectionService.kt$LeaderElectionService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DistributedLockService.kt$DistributedLockService$e: Exception</ID>
     <ID>TooGenericExceptionCaught:VcsManagerImpl.kt$VcsManagerImpl$e: Exception</ID>
     <ID>TooGenericExceptionThrown:BaseVcsFacadeUnitTest.kt$BaseVcsFacadeUnitTest.Companion$throw Exception("System property 'test.vcs-facade-host' must be defined")</ID>
     <ID>TooGenericExceptionThrown:BaseVcsFacadeUnitTest.kt$BaseVcsFacadeUnitTest.Companion$throw Exception("System property 'test.vcs-host' must be defined")</ID>

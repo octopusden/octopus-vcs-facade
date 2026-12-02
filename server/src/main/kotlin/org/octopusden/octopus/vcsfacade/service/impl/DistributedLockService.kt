@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 
 @Component
 @ConditionalOnProperty(prefix = "valkey", name = ["enabled"], havingValue = "true")
-class LeaderElectionService(
+class DistributedLockService(
     private val redissonClient: RedissonClient,
 ) {
     fun <T> withLock(
@@ -38,10 +38,10 @@ class LeaderElectionService(
         }
     }
 
-    fun <T> withLeader(task: () -> T): T? = withLock(LEADER_LOCK_KEY, task)
+    fun <T> withLeaderLock(task: () -> T): T? = withLock(LEADER_LOCK_KEY, task)
 
     companion object {
-        private val log = LoggerFactory.getLogger(LeaderElectionService::class.java)
+        private val log = LoggerFactory.getLogger(DistributedLockService::class.java)
         const val LEADER_LOCK_KEY = "vcs-facade:indexer:leader"
 
         fun repositoryLockKey(repositoryId: String) = "vcs-facade:indexer:repository:$repositoryId"

@@ -13,16 +13,16 @@ import org.mockito.Mockito.verify
 import org.redisson.api.RLock
 import org.redisson.api.RedissonClient
 
-class LeaderElectionServiceTest {
+class DistributedLockServiceTest {
     private val redissonClient = mock(RedissonClient::class.java)
     private val rlock = mock(RLock::class.java)
-    private lateinit var service: LeaderElectionService
+    private lateinit var service: DistributedLockService
 
     @BeforeEach
     fun setUp() {
         doReturn(rlock).`when`(redissonClient).getLock(any<String>())
         doReturn(true).`when`(rlock).isHeldByCurrentThread()
-        service = LeaderElectionService(redissonClient)
+        service = DistributedLockService(redissonClient)
     }
 
     @Test
@@ -30,7 +30,7 @@ class LeaderElectionServiceTest {
         doReturn(true).`when`(rlock).tryLock()
 
         var executed = false
-        service.withLeader { executed = true }
+        service.withLeaderLock { executed = true }
 
         assertTrue(executed)
         verify(rlock).unlock()
@@ -41,7 +41,7 @@ class LeaderElectionServiceTest {
         doReturn(false).`when`(rlock).tryLock()
 
         var executed = false
-        service.withLeader { executed = true }
+        service.withLeaderLock { executed = true }
 
         assertFalse(executed)
     }
@@ -50,7 +50,7 @@ class LeaderElectionServiceTest {
     fun doesNotReleaseLockWhenNotAcquired() {
         doReturn(false).`when`(rlock).tryLock()
 
-        service.withLeader { }
+        service.withLeaderLock { }
 
         verify(rlock).tryLock()
         verify(rlock, never()).unlock()
@@ -104,14 +104,14 @@ class LeaderElectionServiceTest {
     fun withLeaderUsesLeaderLockKey() {
         doReturn(true).`when`(rlock).tryLock()
 
-        service.withLeader { }
+        service.withLeaderLock { }
 
-        verify(redissonClient).getLock(LeaderElectionService.LEADER_LOCK_KEY)
+        verify(redissonClient).getLock(DistributedLockService.LEADER_LOCK_KEY)
     }
 
     @Test
     fun repositoryLockKeyContainsRepositoryId() {
-        val key = LeaderElectionService.repositoryLockKey("repo-1")
+        val key = DistributedLockService.repositoryLockKey("repo-1")
         assertTrue(key.contains("repo-1"))
         assertTrue(key.contains("vcs-facade:indexer:repository"))
     }

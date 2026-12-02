@@ -3,7 +3,6 @@ package org.octopusden.octopus.vcsfacade.service.impl
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,7 +26,7 @@ import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.service.OpenSearchService
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.octopusden.octopus.vcsfacade.service.VcsService
-import org.octopusden.octopus.vcsfacade.service.impl.LeaderElectionService
+import org.octopusden.octopus.vcsfacade.service.impl.DistributedLockService
 import org.redisson.api.RLock
 import org.redisson.api.RedissonClient
 import org.springframework.core.task.AsyncTaskExecutor
@@ -38,7 +37,7 @@ class IndexerServiceImplTest {
     private lateinit var openSearchService: OpenSearchService
     private lateinit var vcsService: VcsService
     private lateinit var indexerService: IndexerServiceImpl
-    private lateinit var leaderElection: LeaderElectionService
+    private lateinit var distributedLockService: DistributedLockService
     private lateinit var redissonClient: RedissonClient
     private lateinit var rlock: RLock
     private lateinit var repositoryDocument: RepositoryDocument
@@ -54,12 +53,12 @@ class IndexerServiceImplTest {
         doReturn(rlock).`when`(redissonClient).getLock(any<String>())
         doReturn(true).`when`(rlock).tryLock()
         doReturn(true).`when`(rlock).isHeldByCurrentThread()
-        leaderElection = LeaderElectionService(redissonClient)
+        distributedLockService = DistributedLockService(redissonClient)
         indexerService = IndexerServiceImpl(
             vcsManager,
             openSearchService,
             mock(AsyncTaskExecutor::class.java),
-            leaderElection,
+            distributedLockService,
         )
         repositoryDocument = RepositoryDocument(
             VCS_SERVICE_ID,
@@ -174,7 +173,10 @@ class IndexerServiceImplTest {
     @Test
     fun `scan preserves rescan request received during execution`() {
         val savedInfos = captureSavedRepositoryInfos()
+        val lastScanAt = Date(1000)
         doReturn(RepositoryInfoDocument(repositoryDocument, true))
+            .doReturn(RepositoryInfoDocument(repositoryDocument, false, lastScanAt))
+            .doReturn(RepositoryInfoDocument(repositoryDocument, true))
             .`when`(openSearchService)
             .findRepositoryInfoById(repositoryDocument.id)
 
@@ -182,7 +184,7 @@ class IndexerServiceImplTest {
 
         val consume = savedInfos[0]
         assertFalse(consume.scanRequired)
-        assertNull(consume.lastScanAt)
+        assertEquals(lastScanAt, consume.lastScanAt)
 
         val complete = savedInfos[1]
         assertTrue(complete.scanRequired)
