@@ -36,20 +36,20 @@ internal object GitPathRules {
 
     /** Whether [segment] is, to Git on NTFS or HFS+, the `.git` directory. */
     fun isDotGit(segment: String): Boolean =
-        segment.equals(".git", ignoreCase = true) ||
+        segment.asciiEquals(".git") ||
             ntfsDotGit(segment) ||
-            withoutIgnorables(segment).equals(".git", ignoreCase = true)
+            withoutIgnorables(segment).asciiEquals(".git")
 
     /** Whether [segment] is, to Git on NTFS or HFS+, one of `.gitmodules`, `.gitattributes`, `.gitignore` or `.mailmap`. */
     fun isSpecialFile(segment: String): Boolean {
         val plain = withoutIgnorables(segment)
-        return specialFiles.any { plain.equals(".${it.name}", ignoreCase = true) || ntfsDot(segment, it) }
+        return specialFiles.any { plain.asciiEquals(".${it.name}") || ntfsDot(segment, it) }
     }
 
     private fun ntfsDotGit(segment: String): Boolean {
         val name = segment.substringBefore(':')
-        return (name.startsWith(".git", ignoreCase = true) && onlySpacesAndPeriods(name, ".git".length)) ||
-            (name.startsWith("git~1", ignoreCase = true) && onlySpacesAndPeriods(name, "git~1".length))
+        return (name.asciiStartsWith(".git") && onlySpacesAndPeriods(name, ".git".length)) ||
+            (name.asciiStartsWith("git~1") && onlySpacesAndPeriods(name, "git~1".length))
     }
 
     private fun ntfsDot(
@@ -59,7 +59,7 @@ internal object GitPathRules {
         val name = segment.substringBefore(':')
         val dotted = ".${special.name}"
         return when {
-            name.startsWith(dotted, ignoreCase = true) -> onlySpacesAndPeriods(name, dotted.length)
+            name.asciiStartsWith(dotted) -> onlySpacesAndPeriods(name, dotted.length)
             regularShortName(name, special) -> onlySpacesAndPeriods(name, SHORT_NAME_SEGMENT)
             else -> hashedShortName(name, special)
         }
@@ -70,7 +70,7 @@ internal object GitPathRules {
         name: String,
         special: Special,
     ) = name.length >= SHORT_NAME_SEGMENT &&
-        name.startsWith(special.name.take(SHORT_NAME_LENGTH), ignoreCase = true) &&
+        name.asciiStartsWith(special.name.take(SHORT_NAME_LENGTH)) &&
         name[SHORT_NAME_LENGTH] == '~' &&
         name[SHORT_NAME_LENGTH + 1] in '1'..LAST_SHORT_INDEX
 
@@ -82,7 +82,7 @@ internal object GitPathRules {
         val tilde = name.indexOf('~')
         val digits = name.drop(tilde + 1).take(SHORT_NAME_SEGMENT - tilde - 1)
         return tilde in 0..SHORT_NAME_LENGTH &&
-            name.take(tilde).equals(special.hashedPrefix.take(tilde), ignoreCase = true) &&
+            name.take(tilde).asciiEquals(special.hashedPrefix.take(tilde)) &&
             name.length >= SHORT_NAME_SEGMENT &&
             digits.isNotEmpty() &&
             digits[0] in '1'..LAST_HASHED_INDEX &&
@@ -98,3 +98,12 @@ internal object GitPathRules {
     /** HFS+ ignores these code points when it compares names. */
     private fun withoutIgnorables(segment: String) = segment.filterNot { it in IGNORABLES }
 }
+
+// Git compares these names with ASCII-only case folding (e.g. is_ntfs_dotgit), so `.gıt` with a dotless i is not `.git`.
+// Kotlin's ignoreCase folds all of Unicode and would reject such names, which Git accepts.
+private fun Char.asciiLower(): Char = if (this in 'A'..'Z') this + ('a' - 'A') else this
+
+private fun String.asciiEquals(other: String): Boolean =
+    length == other.length && indices.all { this[it].asciiLower() == other[it].asciiLower() }
+
+private fun String.asciiStartsWith(prefix: String): Boolean = length >= prefix.length && take(prefix.length).asciiEquals(prefix)
