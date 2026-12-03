@@ -2,6 +2,7 @@ package org.octopusden.octopus.vcsfacade.config
 
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.classic.spi.LoggerContextListener
 import ch.qos.logback.classic.turbo.TurboFilter
 import ch.qos.logback.core.spi.FilterReply
 import org.octopusden.octopus.infrastructure.bitbucket.client.BitbucketClient
@@ -54,13 +55,39 @@ class VcsClientLogRedaction : BeanFactoryPostProcessor {
     }
 
     companion object {
-        /** Adds the filter to the logback context of [loggerFactory] unless it is already there. */
+        /**
+         * Adds the filter to the logback context of [loggerFactory] unless it is already there, and a listener that
+         * adds it again after the context is reset (a logback reconfiguration clears the turbo filters).
+         */
         fun register(loggerFactory: ILoggerFactory) {
             (loggerFactory as? LoggerContext)?.let { context ->
-                if (context.turboFilterList.none { it is VcsClientAuthorizationLogFilter }) {
-                    context.addTurboFilter(VcsClientAuthorizationLogFilter())
+                addFilter(context)
+                if (context.copyOfListenerList.none { it is ReRegisterOnReset }) {
+                    context.addListener(ReRegisterOnReset())
                 }
             }
         }
+
+        private fun addFilter(context: LoggerContext) {
+            if (context.turboFilterList.none { it is VcsClientAuthorizationLogFilter }) {
+                context.addTurboFilter(VcsClientAuthorizationLogFilter())
+            }
+        }
+    }
+
+    // LoggerContext.reset() clears the turbo filters first and then fires onReset, so the filter added here stays
+    private class ReRegisterOnReset : LoggerContextListener {
+        override fun isResetResistant() = true
+
+        override fun onStart(context: LoggerContext) = Unit
+
+        override fun onReset(context: LoggerContext) = addFilter(context)
+
+        override fun onStop(context: LoggerContext) = Unit
+
+        override fun onLevelChange(
+            logger: Logger,
+            level: ch.qos.logback.classic.Level,
+        ) = Unit
     }
 }
