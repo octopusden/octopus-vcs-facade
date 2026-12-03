@@ -6,7 +6,7 @@ import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaTag
 import org.octopusden.octopus.vcsfacade.client.common.dto.IndexReport
 import org.octopusden.octopus.vcsfacade.client.common.dto.RefType
 import org.octopusden.octopus.vcsfacade.client.common.dto.Repository
-import org.octopusden.octopus.vcsfacade.config.INDEXING_ENABLED_CONDITION
+import org.octopusden.octopus.vcsfacade.config.IndexingEnabledCondition
 import org.octopusden.octopus.vcsfacade.document.RepositoryDocument
 import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.dto.GiteaCreateRefEvent
@@ -25,7 +25,7 @@ import org.octopusden.octopus.vcsfacade.service.impl.GiteaService.Companion.toPu
 import org.octopusden.octopus.vcsfacade.service.impl.GiteaService.Companion.toTag
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
+import org.springframework.context.annotation.Conditional
 import org.springframework.core.task.AsyncTaskExecutor
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -33,7 +33,7 @@ import java.util.Date
 import java.util.concurrent.Future
 
 @Service
-@ConditionalOnExpression(INDEXING_ENABLED_CONDITION)
+@Conditional(IndexingEnabledCondition::class)
 class IndexerServiceImpl(
     private val vcsManager: VcsManager,
     private val openSearchService: OpenSearchService,
