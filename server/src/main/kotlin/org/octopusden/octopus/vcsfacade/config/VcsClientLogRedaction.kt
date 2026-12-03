@@ -61,17 +61,21 @@ class VcsClientLogRedaction : BeanFactoryPostProcessor {
          *
          * The listener is kept first in the context's listener list. `reset()` detaches the appenders, clears the
          * turbo filters and then fires the listeners in order, so another listener running before ours could
-         * reattach an appender and log a request while the filter is missing.
+         * reattach an appender and log a request while the filter is missing. A listener that is already first is left
+         * alone. Otherwise the filter is added again once the listener is in place, because a reset that ran while the
+         * listener was out of the list would have cleared the filter without re-adding it.
          */
         fun register(loggerFactory: ILoggerFactory) {
             (loggerFactory as? LoggerContext)?.let { context ->
                 addFilter(context)
                 moveListenerFirst(context)
+                addFilter(context)
             }
         }
 
         private fun moveListenerFirst(context: LoggerContext) {
             val listeners = context.copyOfListenerList
+            if (listeners.firstOrNull() is ReRegisterOnReset) return
             val own = listeners.firstOrNull { it is ReRegisterOnReset } ?: ReRegisterOnReset()
             listeners.forEach { context.removeListener(it) }
             context.addListener(own)

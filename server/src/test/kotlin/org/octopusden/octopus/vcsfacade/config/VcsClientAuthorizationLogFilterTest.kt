@@ -172,6 +172,52 @@ class VcsClientAuthorizationLogFilterTest {
         assertEquals(listOf("a", "b"), listeners.filterIsInstance<NamedListener>().map { it.name })
     }
 
+    private class RacingContext(
+        private val resetOnFirstRemoval: Boolean,
+    ) : LoggerContext() {
+        var removals = 0
+        private var raced = false
+
+        override fun removeListener(listener: LoggerContextListener) {
+            removals++
+            super.removeListener(listener)
+            if (resetOnFirstRemoval && !raced) {
+                raced = true
+                reset()
+            }
+        }
+    }
+
+    @Test
+    fun `a reset racing with a repeated register does not leave the filter missing`() {
+        val racing = RacingContext(true)
+        racing.addListener(NamedListener("other"))
+        VcsClientLogRedaction.register(racing)
+
+        assertEquals(1, racing.turboFilterList.count { it is VcsClientAuthorizationLogFilter })
+        assertFalse(racing.copyOfListenerList[0] is NamedListener, racing.copyOfListenerList.toString())
+        val reply =
+            racing.turboFilterList.first().decide(
+                null,
+                racing.getLogger(GiteaClient::class.java.name),
+                Level.DEBUG,
+                "[Client#call()] Authorization: Bearer secret-token",
+                null,
+                null,
+            )
+        assertEquals(FilterReply.DENY, reply)
+    }
+
+    @Test
+    fun `registering when the listener is already first does not touch the listeners`() {
+        val racing = RacingContext(false)
+        racing.addListener(NamedListener("other"))
+        VcsClientLogRedaction.register(racing)
+        val removalsAfterFirst = racing.removals
+        VcsClientLogRedaction.register(racing)
+        assertEquals(removalsAfterFirst, racing.removals)
+    }
+
     @Nested
     inner class FeignLogging {
         private val appender = ListAppender<ILoggingEvent>()
