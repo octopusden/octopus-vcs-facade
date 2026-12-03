@@ -49,7 +49,14 @@ ocTemplate {
         enabled.set("testProfile".getExt() == "gitea")
         service("gitea") {
             templateFile.set(rootProject.layout.projectDirectory.file("okd/gitea.yaml"))
-            parameters.set(commonOkdParameters + mapOf("GITEA_IMAGE_TAG" to properties["gitea.image-tag"] as String))
+            // The repository create pushes to the clone URL the provider reports, so it must name the host vcs-facade reaches
+            // the provider by (`http-url` of the service, built from VCS_FACADE_VCS_HOST below), not localhost.
+            parameters.set(
+                commonOkdParameters + mapOf(
+                    "GITEA_IMAGE_TAG" to properties["gitea.image-tag"] as String,
+                    "GITEA_ROOT_URL" to "http://${getOkdExternalHost("gitea")}/",
+                ),
+            )
         }
         service("opensearch") {
             templateFile.set(rootProject.layout.projectDirectory.file("okd/opensearch.yaml"))
@@ -65,6 +72,8 @@ ocTemplate {
                 commonOkdParameters + mapOf(
                     "BITBUCKET_LICENSE" to Base64.getEncoder().encodeToString("bitbucketLicense".getExt().toByteArray()),
                     "BITBUCKET_IMAGE_TAG" to properties["bitbucket.image-tag"] as String,
+                    // Same reason as GITEA_ROOT_URL: the clone URL Bitbucket reports is built from its base URL.
+                    "BITBUCKET_BASE_URL" to "http://${getOkdExternalHost("bitbucket")}",
                     "POSTGRES_IMAGE_TAG" to properties["postgres.image-tag"] as String,
                 ),
             )
@@ -222,6 +231,8 @@ dependencies {
     ftImplementation(project(":client"))
     ftImplementation(project(":common"))
     ftImplementation(project(":test-common"))
+    // Clones what the create pushed, to inspect commits and file modes.
+    ftImplementation("org.eclipse.jgit:org.eclipse.jgit:${properties["jgit.version"]}")
     // Writes the test zips with Unix modes, which java.util.zip cannot.
     ftImplementation("org.apache.commons:commons-compress:${properties["commons-compress.version"]}")
     ftImplementation("org.junit.jupiter:junit-jupiter-engine")

@@ -6,6 +6,7 @@ import org.octopusden.octopus.infrastructure.gitea.client.GiteaClient
 import org.octopusden.octopus.infrastructure.gitea.client.createPullRequestWithDefaultReviewers
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaBranch
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaCommit
+import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaCreateRepository
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaCreateTag
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaPullRequest
 import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaPullRequestReview
@@ -88,6 +89,27 @@ class GiteaService(
             }
         return presentRepositoryState(giteaRepository.description, giteaRepository.defaultBranch, root)
             .also { log.trace("<= getRepositoryState({}, {}): {}", group, repository, it) }
+    }
+
+    override fun createRepository(
+        group: String,
+        repository: String,
+        description: String,
+        defaultBranch: String,
+    ) {
+        val client = checkNotNull(provisioningClient) { "VCS service '$id' has no provisioning credential" }
+        client.createRepository(
+            group,
+            GiteaCreateRepository(name = repository, description = description, defaultBranch = defaultBranch),
+        )
+    }
+
+    override fun getCloneUrl(
+        group: String,
+        repository: String,
+    ): String? {
+        val client = checkNotNull(provisioningClient) { "VCS service '$id' has no provisioning credential" }
+        return client.getRepository(group, repository).cloneUrl
     }
 
     override fun groupExists(group: String): Boolean {

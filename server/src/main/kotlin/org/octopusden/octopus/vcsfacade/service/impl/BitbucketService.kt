@@ -9,7 +9,9 @@ import org.octopusden.octopus.infrastructure.bitbucket.client.createPullRequestW
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketBranch
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketCommit
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketCommitChange
+import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketCreateRepository
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketCreateTag
+import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketLinkName
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketPullRequest
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketPullRequestState
 import org.octopusden.octopus.infrastructure.bitbucket.client.dto.BitbucketRepository
@@ -105,6 +107,31 @@ class BitbucketService(
         val defaultBranch = head?.let { h -> branches.singleOrNull { it.latestCommit == h.id } }?.displayId
         return presentRepositoryState(bitbucketRepository.description, defaultBranch, root)
             .also { log.trace("<= getRepositoryState({}, {}): {}", group, repository, it) }
+    }
+
+    override fun createRepository(
+        group: String,
+        repository: String,
+        description: String,
+        defaultBranch: String,
+    ) {
+        val client = checkNotNull(provisioningClient) { "VCS service '$id' has no provisioning credential" }
+        client.createRepository(
+            group,
+            BitbucketCreateRepository(name = repository, defaultBranch = defaultBranch, description = description),
+        )
+    }
+
+    override fun getCloneUrl(
+        group: String,
+        repository: String,
+    ): String? {
+        val client = checkNotNull(provisioningClient) { "VCS service '$id' has no provisioning credential" }
+        return client
+            .getRepository(group, repository)
+            .links.clone
+            .firstOrNull { it.name == BitbucketLinkName.HTTP }
+            ?.href
     }
 
     override fun groupExists(group: String): Boolean {

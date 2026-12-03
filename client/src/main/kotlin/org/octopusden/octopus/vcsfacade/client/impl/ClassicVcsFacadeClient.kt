@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import feign.Feign
 import feign.Logger
 import feign.Request
+import feign.Retryer
 import feign.form.FormEncoder
 import feign.httpclient.ApacheHttpClient
 import feign.jackson.JacksonDecoder
@@ -28,12 +29,18 @@ class ClassicVcsFacadeClient(
     private val mapper: ObjectMapper,
 ) : VcsFacadeClient {
     private val bearerTokenSupplier = { apiParametersProvider.getBearerToken() }
+    private val createTimeoutInMillis = apiParametersProvider.getCreateTimeoutInMillis()
     private var client = createClient(
         apiParametersProvider.getApiUrl(),
         mapper,
-        apiParametersProvider.getTimeRetryInMillis(),
+        VcsFacadeRetryer(apiParametersProvider.getTimeRetryInMillis()),
+        READ_TIMEOUT_IN_MILLIS,
         bearerTokenSupplier,
     )
+
+    // Only the create: it waits for the push of the content, so it has its own read timeout, and it is never
+    // retried, because a retry would upload the content again while the first push may still run.
+    private var createClient = createCreateClient(apiParametersProvider.getApiUrl(), mapper, createTimeoutInMillis, bearerTokenSupplier)
 
     constructor(apiParametersProvider: VcsFacadeClientParametersProvider) : this(
         apiParametersProvider,
@@ -129,39 +136,60 @@ class ClassicVcsFacadeClient(
         branch: String,
         commitMessage: String?,
         content: ByteArray?,
-    ) = client.createRepository(sshUrl, marker, branch, commitMessage, content)
+    ) = createClient.createRepository(sshUrl, marker, branch, commitMessage, content)
 
     @Suppress("unused")
     fun setUrl(
         apiUrl: String,
         timeRetryInMillis: Int,
     ) {
-        client = createClient(apiUrl, mapper, timeRetryInMillis, bearerTokenSupplier)
+        client = createClient(apiUrl, mapper, VcsFacadeRetryer(timeRetryInMillis), READ_TIMEOUT_IN_MILLIS, bearerTokenSupplier)
+        createClient = createCreateClient(apiUrl, mapper, createTimeoutInMillis, bearerTokenSupplier)
     }
 
     companion object {
+        private const val CONNECT_TIMEOUT_IN_MILLIS = 30_000
+        private const val READ_TIMEOUT_IN_MILLIS = 30_000
+
         private fun getMapper(): ObjectMapper {
             val objectMapper = jacksonObjectMapper()
             objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             return objectMapper
         }
 
+        private fun createCreateClient(
+            apiUrl: String,
+            objectMapper: ObjectMapper,
+            readTimeoutInMillis: Int,
+            bearerTokenSupplier: () -> String?,
+        ) = createClient(apiUrl, objectMapper, Retryer.NEVER_RETRY, readTimeoutInMillis, bearerTokenSupplier)
+
+        private fun options(readTimeoutInMillis: Int) =
+            Request.Options(
+                CONNECT_TIMEOUT_IN_MILLIS.toLong(),
+                TimeUnit.MILLISECONDS,
+                readTimeoutInMillis.toLong(),
+                TimeUnit.MILLISECONDS,
+                true,
+            )
+
         private fun createClient(
             apiUrl: String,
             objectMapper: ObjectMapper,
-            timeRetryInMillis: Int,
+            retryer: Retryer,
+            readTimeoutInMillis: Int,
             bearerTokenSupplier: () -> String?,
         ): VcsFacadeClient =
             Feign
                 .builder()
                 .client(ApacheHttpClient())
-                .options(Request.Options(30, TimeUnit.SECONDS, 30, TimeUnit.SECONDS, true))
+                .options(options(readTimeoutInMillis))
                 .logger(AuthorizationRedactingLogger(LoggerFactory.getLogger(VcsFacadeClient::class.java)))
                 .logLevel(Logger.Level.FULL)
                 .encoder(ZipFilePartEncoder(FormEncoder(JacksonEncoder(objectMapper))))
                 .requestInterceptor(BearerTokenInterceptor(bearerTokenSupplier))
                 .responseInterceptor(VcsFacadeResponseInterceptor(objectMapper))
-                .retryer(VcsFacadeRetryer(timeRetryInMillis))
+                .retryer(retryer)
                 .decoder(JacksonDecoder(objectMapper))
                 .errorDecoder(VcsFacadeErrorDecoder(objectMapper))
                 .target(VcsFacadeClient::class.java, apiUrl)

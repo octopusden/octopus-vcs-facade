@@ -9,6 +9,7 @@ import org.octopusden.cloud.commons.security.client.dto.UserInfo
 import org.octopusden.octopus.infrastructure.gitea.client.GiteaClient
 import org.octopusden.octopus.vcsfacade.config.VcsProperties.Service.Provisioning
 import org.octopusden.octopus.vcsfacade.dto.VcsServiceType
+import org.octopusden.octopus.vcsfacade.service.RepositoryCreator
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.octopusden.octopus.vcsfacade.service.impl.GiteaService
 import org.octopusden.octopus.vcsfacade.service.serviceProperties
@@ -48,6 +49,10 @@ abstract class RealTomcatProvisioningTest {
 
     @MockBean
     protected lateinit var vcsManager: VcsManager
+
+    /** Stands in for the create itself, so no request here reaches a VCS. */
+    @MockBean
+    protected lateinit var creator: RepositoryCreator
 
     @MockBean
     private lateinit var authServerClient: AuthServerClient

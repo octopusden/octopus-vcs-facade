@@ -127,38 +127,38 @@ The change is archived after the third pull request is merged.
 
 ## 14. Settings and contract
 
-- [ ] 14.1 Add JGit; `vcs-facade.provisioning.commit-author.name`/`email`, required when
+- [x] 14.1 Add JGit; `vcs-facade.provisioning.commit-author.name`/`email`, required when
       provisioning is enabled.
-- [ ] 14.2 DTO `CreateRepositoryResult`; error codes `REPOSITORY_EXISTS`, `REPOSITORY_CONFLICT`
+- [x] 14.2 DTO `CreateRepositoryResult`; error codes `REPOSITORY_EXISTS`, `REPOSITORY_CONFLICT`
       and `REPOSITORY_EMPTY` with their exceptions; `ErrorResponse.repositoryState`.
 
 ## 15. Create
 
-- [ ] 15.1 Failing tests for the decision table (design D4) with a fake provider: each row,
+- [x] 15.1 Failing tests for the decision table (design D4) with a fake provider: each row,
       including `409` bodies carrying the state found.
-- [ ] 15.2 Failing tests for races: provider create rejects because the repository exists →
+- [x] 15.2 Failing tests for races: provider create rejects because the repository exists →
       re-read and decide; push rejected → re-read → `200` with our trailer, `409` otherwise.
-- [ ] 15.3 Failing test: push fails after create → `502 REPOSITORY_EMPTY`, repository left
+- [x] 15.3 Failing test: push fails after create → `502 REPOSITORY_EMPTY`, repository left
       marked.
-- [ ] 15.4 `POST /rest/api/2/repository` replaces `501`, synchronous: read, check, create with
+- [x] 15.4 `POST /rest/api/2/repository` replaces `501`, synchronous: read, check, create with
       description and default branch (`defaultBranch` on Bitbucket, `default_branch` on Gitea),
       JGit commit with trailer and configured author, create-only push over HTTPS. No force, no
       delete anywhere.
 
 ## 16. Functional tests (both providers)
 
-- [ ] 16.1 Create with content: `201`, description stored by the create call, one commit with
+- [x] 16.1 Create with content: `201`, description stored by the create call, one commit with
       the trailer, default branch as requested (use a non-default name such as `develop`, so a
       fallback to `master` or `main` fails the test), executable bit kept.
-- [ ] 16.2 Create without content: `201`, empty and marked, default branch as requested; a
+- [x] 16.2 Create without content: `201`, empty and marked, default branch as requested; a
       255-character marker is stored verbatim.
-- [ ] 16.3 Repeat after success → `200`, unchanged.
-- [ ] 16.4 Lost response: create the marked empty repository first, then create → `201` with
+- [x] 16.3 Repeat after success → `200`, unchanged.
+- [x] 16.4 Lost response: create the marked empty repository first, then create → `201` with
       the content.
-- [ ] 16.5 Foreign repository → `409 REPOSITORY_EXISTS`; marked repository with foreign content
+- [x] 16.5 Foreign repository → `409 REPOSITORY_EXISTS`; marked repository with foreign content
       → `409 REPOSITORY_CONFLICT`; nothing written in either.
 
 ## 17. Docs
 
-- [ ] 17.1 README: the create decision table.
-- [ ] 17.2 OpenAPI annotations on the create endpoint, with every status and error code.
+- [x] 17.1 README: the create decision table.
+- [x] 17.2 OpenAPI annotations on the create endpoint, with every status and error code.

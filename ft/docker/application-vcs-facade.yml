@@ -4,6 +4,9 @@ vcs-facade:
     retry-interval-secs: 1
   provisioning:
     enabled: true
+    commit-author:
+      name: VCS Facade Provisioning
+      email: vcs-facade-provisioning@example.org
     # Small, so the over-limit test sends a payload of about a megabyte.
     max-content-size: 1MB
 deferred-result:

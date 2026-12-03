@@ -3,9 +3,11 @@ package org.octopusden.octopus.vcsfacade.config
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.octopusden.octopus.vcsfacade.dto.VcsServiceType
+import org.springframework.boot.context.properties.bind.BindException
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
@@ -41,6 +43,8 @@ class ProvisioningPropertiesBindingTest {
         val properties =
             bindProvisioning(
                 "vcs-facade.provisioning.enabled" to "true",
+                "vcs-facade.provisioning.commit-author.name" to "Provisioner",
+                "vcs-facade.provisioning.commit-author.email" to "provisioner@example.org",
                 "vcs-facade.provisioning.max-content-size" to "10MB",
             )
         assertTrue(properties.enabled)
@@ -84,5 +88,53 @@ class ProvisioningPropertiesBindingTest {
         assertEquals("writer", provisioning.username)
         assertEquals("secret", provisioning.password)
         assertTrue(provisioning.allowedGroups.isEmpty())
+    }
+
+    @Test
+    fun `enabled provisioning without a commit author fails at startup, saying what is missing`() {
+        val exception = assertThrows(BindException::class.java) {
+            bindProvisioning("vcs-facade.provisioning.enabled" to "true")
+        }
+        val message = generateSequence<Throwable>(exception) { it.cause }.joinToString(" / ") { it.message.orEmpty() }
+        assertTrue(message.contains("commit-author.name"), message)
+        assertTrue(message.contains("commit-author.email"), message)
+    }
+
+    @Test
+    fun `enabled provisioning with only half of the commit author fails`() {
+        listOf("name", "email").forEach { given ->
+            assertThrows(BindException::class.java) {
+                bindProvisioning(
+                    "vcs-facade.provisioning.enabled" to "true",
+                    "vcs-facade.provisioning.commit-author.$given" to "x",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a blank commit author fails too`() {
+        assertThrows(BindException::class.java) {
+            bindProvisioning(
+                "vcs-facade.provisioning.enabled" to "true",
+                "vcs-facade.provisioning.commit-author.name" to " ",
+                "vcs-facade.provisioning.commit-author.email" to "provisioner@example.org",
+            )
+        }
+    }
+
+    @Test
+    fun `disabled provisioning needs no commit author`() {
+        assertFalse(bindProvisioning("vcs-facade.provisioning.enabled" to "false").enabled)
+    }
+
+    @Test
+    fun `enabled provisioning with a commit author binds`() {
+        val properties = bindProvisioning(
+            "vcs-facade.provisioning.enabled" to "true",
+            "vcs-facade.provisioning.commit-author.name" to "Provisioner",
+            "vcs-facade.provisioning.commit-author.email" to "provisioner@example.org",
+        )
+        assertEquals("Provisioner", properties.commitAuthor.name)
     }
 }
