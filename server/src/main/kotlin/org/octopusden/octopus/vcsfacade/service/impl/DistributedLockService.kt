@@ -1,12 +1,13 @@
 package org.octopusden.octopus.vcsfacade.service.impl
 
+import org.octopusden.octopus.vcsfacade.config.INDEXING_ENABLED_CONDITION
 import org.redisson.api.RedissonClient
 import org.slf4j.LoggerFactory
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.stereotype.Component
 
 @Component
-@ConditionalOnProperty(prefix = "valkey", name = ["enabled"], havingValue = "true")
+@ConditionalOnExpression(INDEXING_ENABLED_CONDITION)
 class DistributedLockService(
     private val redissonClient: RedissonClient,
 ) {
