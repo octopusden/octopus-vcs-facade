@@ -175,8 +175,7 @@ class IndexerServiceImplTest {
     fun `scan preserves rescan request received during execution`() {
         val savedInfos = captureSavedRepositoryInfos()
         val lastScanAt = Date(1000)
-        doReturn(RepositoryInfoDocument(repositoryDocument, true))
-            .doReturn(RepositoryInfoDocument(repositoryDocument, false, lastScanAt))
+        doReturn(RepositoryInfoDocument(repositoryDocument, true, lastScanAt))
             .doReturn(RepositoryInfoDocument(repositoryDocument, true))
             .`when`(openSearchService)
             .findRepositoryInfoById(repositoryDocument.id)

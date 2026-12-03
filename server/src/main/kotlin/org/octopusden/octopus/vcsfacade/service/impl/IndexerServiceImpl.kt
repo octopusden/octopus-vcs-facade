@@ -224,7 +224,7 @@ class IndexerServiceImpl(
                     log.trace("Skip scan of {}: already indexed by another instance", repositoryDocument.sshUrl)
                     return@withLock
                 }
-                consumeScanRequest(repositoryDocument)
+                consumeScanRequest(repositoryDocument, currentInfo?.lastScanAt)
                 val resolved = resolveRepository(repositoryDocument)
                 if (resolved != null && resolved.repositoryDocument == repositoryDocument) {
                     indexRepository(resolved, isOwner)
@@ -343,9 +343,11 @@ class IndexerServiceImpl(
         openSearchService.deleteRepositoryInfoById(repositoryDocument.id)
     }
 
-    private fun consumeScanRequest(repositoryDocument: RepositoryDocument) {
+    private fun consumeScanRequest(
+        repositoryDocument: RepositoryDocument,
+        lastScanAt: Date?,
+    ) {
         log.debug("Consume scan request for {} repository", repositoryDocument.sshUrl)
-        val lastScanAt = openSearchService.findRepositoryInfoById(repositoryDocument.id)?.lastScanAt
         openSearchService.saveRepositoriesInfo(
             sequenceOf(RepositoryInfoDocument(repositoryDocument, false, lastScanAt)),
         )
