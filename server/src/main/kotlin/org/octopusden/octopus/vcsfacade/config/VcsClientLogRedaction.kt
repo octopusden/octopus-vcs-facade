@@ -58,14 +58,24 @@ class VcsClientLogRedaction : BeanFactoryPostProcessor {
         /**
          * Adds the filter to the logback context of [loggerFactory] unless it is already there, and a listener that
          * adds it again after the context is reset (a logback reconfiguration clears the turbo filters).
+         *
+         * The listener is kept first in the context's listener list. `reset()` detaches the appenders, clears the
+         * turbo filters and then fires the listeners in order, so another listener running before ours could
+         * reattach an appender and log a request while the filter is missing.
          */
         fun register(loggerFactory: ILoggerFactory) {
             (loggerFactory as? LoggerContext)?.let { context ->
                 addFilter(context)
-                if (context.copyOfListenerList.none { it is ReRegisterOnReset }) {
-                    context.addListener(ReRegisterOnReset())
-                }
+                moveListenerFirst(context)
             }
+        }
+
+        private fun moveListenerFirst(context: LoggerContext) {
+            val listeners = context.copyOfListenerList
+            val own = listeners.firstOrNull { it is ReRegisterOnReset } ?: ReRegisterOnReset()
+            listeners.forEach { context.removeListener(it) }
+            context.addListener(own)
+            listeners.filter { it !== own }.forEach { context.addListener(it) }
         }
 
         private fun addFilter(context: LoggerContext) {
@@ -75,7 +85,7 @@ class VcsClientLogRedaction : BeanFactoryPostProcessor {
         }
     }
 
-    // LoggerContext.reset() clears the turbo filters first and then fires onReset, so the filter added here stays
+    // LoggerContext.reset() clears the turbo filters before it fires onReset, so the filter added here stays
     private class ReRegisterOnReset : LoggerContextListener {
         override fun isResetResistant() = true
 

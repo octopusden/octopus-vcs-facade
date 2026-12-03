@@ -3,6 +3,7 @@ package org.octopusden.octopus.vcsfacade.config
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.LoggerContextListener
 import ch.qos.logback.core.read.ListAppender
 import ch.qos.logback.core.spi.FilterReply
 import feign.Request
@@ -112,6 +113,63 @@ class VcsClientAuthorizationLogFilterTest {
         context.reset()
         assertEquals(1, context.turboFilterList.count { it is VcsClientAuthorizationLogFilter })
         assertEquals(1, context.copyOfListenerList.size)
+    }
+
+    private class NamedListener(
+        val name: String,
+        private val onResetAction: (LoggerContext) -> Unit = {},
+    ) : LoggerContextListener {
+        override fun isResetResistant() = true
+
+        override fun onStart(context: LoggerContext) = Unit
+
+        override fun onReset(context: LoggerContext) = onResetAction(context)
+
+        override fun onStop(context: LoggerContext) = Unit
+
+        override fun onLevelChange(
+            logger: ch.qos.logback.classic.Logger,
+            level: Level,
+        ) = Unit
+    }
+
+    @Test
+    fun `an earlier reset listener cannot log an Authorization line before the filter is back`() {
+        val appender = ListAppender<ILoggingEvent>()
+        val logger = context.getLogger(GiteaClient::class.java.name)
+        context.addListener(
+            NamedListener("early") {
+                appender.context = it
+                appender.start()
+                logger.addAppender(appender)
+                logger.level = Level.DEBUG
+                logger.debug("[GiteaClient#x] Authorization: Bearer secret")
+                logger.debug("[GiteaClient#x] Accept: application/json")
+            },
+        )
+        VcsClientLogRedaction.register(context)
+
+        context.reset()
+
+        val messages = appender.list.map { it.formattedMessage }
+        assertTrue(messages.any { it.contains("Accept: application/json") }, messages.toString())
+        assertFalse(messages.any { it.contains("Authorization") }, messages.toString())
+    }
+
+    @Test
+    fun `the listener is first and the others keep their order, also when registering twice`() {
+        val a = NamedListener("a")
+        val b = NamedListener("b")
+        context.addListener(a)
+        VcsClientLogRedaction.register(context)
+        context.addListener(b)
+        VcsClientLogRedaction.register(context)
+        VcsClientLogRedaction.register(context)
+
+        val listeners = context.copyOfListenerList
+        assertEquals(3, listeners.size)
+        assertFalse(listeners[0] is NamedListener, listeners.toString())
+        assertEquals(listOf("a", "b"), listeners.filterIsInstance<NamedListener>().map { it.name })
     }
 
     @Nested
