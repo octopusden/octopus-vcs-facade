@@ -217,7 +217,7 @@ class IndexerServiceImpl(
         } ?: log.trace("Suppress repositories scan submitting on non-leader instance")
 
     fun scan(repositoryDocument: RepositoryDocument) =
-        distributedLockService.withLock(DistributedLockService.repositoryLockKey(repositoryDocument.id)) {
+        distributedLockService.withLock(DistributedLockService.repositoryLockKey(repositoryDocument.id)) { isOwner ->
             try {
                 val currentInfo = openSearchService.findRepositoryInfoById(repositoryDocument.id)
                 if (currentInfo?.scanRequired == false) {
@@ -227,10 +227,11 @@ class IndexerServiceImpl(
                 consumeScanRequest(repositoryDocument)
                 val resolved = resolveRepository(repositoryDocument)
                 if (resolved != null && resolved.repositoryDocument == repositoryDocument) {
-                    indexRepository(resolved)
+                    indexRepository(resolved, isOwner)
+                    ensureOwned(isOwner)
                     markScanCompleted(resolved.repositoryDocument)
                 } else {
-                    removeRepositoryFromIndex(repositoryDocument)
+                    removeRepositoryFromIndex(repositoryDocument, isOwner)
                 }
                 log.info("Scanning of {} repository completed successfully", repositoryDocument.sshUrl)
             } catch (e: Exception) {
@@ -250,18 +251,22 @@ class IndexerServiceImpl(
         return ResolvedRepository(vcsService, foundRepositoryDocument)
     }
 
-    private fun indexRepository(resolved: ResolvedRepository) {
+    private fun indexRepository(
+        resolved: ResolvedRepository,
+        isOwner: () -> Boolean,
+    ) {
         val repository = resolved.repositoryDocument
         val vcsService = resolved.vcsService
         log.debug("Index {} repository refs, commits and pull requests", repository.sshUrl)
-        updateRefs(repository, vcsService)
-        updateCommits(repository, vcsService)
-        updatePullRequests(repository, vcsService)
+        updateRefs(repository, vcsService, isOwner)
+        updateCommits(repository, vcsService, isOwner)
+        updatePullRequests(repository, vcsService, isOwner)
     }
 
     private fun updateRefs(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository refs in index", repository.sshUrl)
         val foundRefsIds = openSearchService.findRefsIdsByRepositoryId(repository.id)
@@ -270,6 +275,7 @@ class IndexerServiceImpl(
         )
         val savedTagsIds = saveTags(repository, vcsService)
         if (savedTagsIds != null) {
+            ensureOwned(isOwner)
             openSearchService.deleteRefsByIds(foundRefsIds - savedBranchesIds - savedTagsIds)
         } else {
             log.warn(
@@ -295,6 +301,7 @@ class IndexerServiceImpl(
     private fun updateCommits(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository commits in index", repository.sshUrl)
         val foundCommitsIds = openSearchService.findCommitsIdsByRepositoryId(repository.id)
@@ -303,22 +310,29 @@ class IndexerServiceImpl(
                 .getBranchesCommitGraph(repository.group, repository.name)
                 .map { it.toDocument(repository) },
         )
+        ensureOwned(isOwner)
         openSearchService.deleteCommitsByIds(foundCommitsIds - savedCommitsIds)
     }
 
     private fun updatePullRequests(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository pull requests in index", repository.sshUrl)
         val foundPullRequestsIds = openSearchService.findPullRequestsIdsByRepositoryId(repository.id)
         val savedPullRequestsIds = openSearchService.savePullRequests(
             vcsService.getPullRequests(repository.group, repository.name).map { it.toDocument(repository) },
         )
+        ensureOwned(isOwner)
         openSearchService.deletePullRequestsByIds(foundPullRequestsIds - savedPullRequestsIds)
     }
 
-    private fun removeRepositoryFromIndex(repositoryDocument: RepositoryDocument) {
+    private fun removeRepositoryFromIndex(
+        repositoryDocument: RepositoryDocument,
+        isOwner: () -> Boolean,
+    ) {
+        ensureOwned(isOwner)
         log.debug("Remove {} repository pull-requests from index", repositoryDocument.sshUrl)
         openSearchService.deletePullRequestsByRepositoryId(repositoryDocument.id)
         log.debug("Remove {} repository commits from index", repositoryDocument.sshUrl)
@@ -346,11 +360,20 @@ class IndexerServiceImpl(
         )
     }
 
+    private fun ensureOwned(isOwner: () -> Boolean) {
+        if (!isOwner()) {
+            throw LockLostException()
+        }
+    }
+
     private fun handleScanFailure(
         repositoryDocument: RepositoryDocument,
         e: Exception,
     ) {
-        if (e.isAccessDenied()) {
+        if (e is LockLostException) {
+            log.warn("Scan of {} repository aborted: repository lock lost", repositoryDocument.sshUrl)
+            openSearchService.saveRepositoriesInfo(sequenceOf(RepositoryInfoDocument(repositoryDocument)))
+        } else if (e.isAccessDenied()) {
             log.warn("Scanning of {} repository skipped: access denied", repositoryDocument.sshUrl)
             log.debug("Access denied details for {} repository", repositoryDocument.sshUrl, e)
             openSearchService.saveRepositoriesInfo(
@@ -366,6 +389,8 @@ class IndexerServiceImpl(
         val vcsService: VcsService,
         val repositoryDocument: RepositoryDocument,
     )
+
+    private class LockLostException : IllegalStateException("Repository lock lost during scan")
 
     companion object {
         private val log = LoggerFactory.getLogger(IndexerServiceImpl::class.java)

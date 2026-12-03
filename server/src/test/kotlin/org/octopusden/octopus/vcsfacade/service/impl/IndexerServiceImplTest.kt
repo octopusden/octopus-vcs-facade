@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.mock
@@ -26,7 +27,6 @@ import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.service.OpenSearchService
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.octopusden.octopus.vcsfacade.service.VcsService
-import org.octopusden.octopus.vcsfacade.service.impl.DistributedLockService
 import org.redisson.api.RLock
 import org.redisson.api.RedissonClient
 import org.springframework.core.task.AsyncTaskExecutor
@@ -53,6 +53,7 @@ class IndexerServiceImplTest {
         doReturn(rlock).`when`(redissonClient).getLock(any<String>())
         doReturn(true).`when`(rlock).tryLock()
         doReturn(true).`when`(rlock).isHeldByCurrentThread()
+        doReturn(true).`when`(rlock).isHeldByThread(anyLong())
         distributedLockService = DistributedLockService(redissonClient)
         indexerService = IndexerServiceImpl(
             vcsManager,
@@ -211,6 +212,19 @@ class IndexerServiceImplTest {
         verify(openSearchService, never()).saveRepositoriesInfo(anyArg())
         verify(openSearchService, never()).saveCommits(anyArg())
         verify(openSearchService, never()).saveRefs(anyArg())
+    }
+
+    @Test
+    fun `scan aborts and retries when repository lock is lost`() {
+        val savedInfos = captureSavedRepositoryInfos()
+        doReturn(false).`when`(rlock).isHeldByThread(anyLong())
+
+        indexerService.scan(repositoryDocument)
+
+        assertTrue(savedInfos.last().scanRequired)
+        verify(openSearchService, never()).deleteCommitsByIds(anyArg())
+        verify(openSearchService, never()).deleteRefsByIds(anyArg())
+        verify(openSearchService, never()).deletePullRequestsByIds(anyArg())
     }
 
     @Test

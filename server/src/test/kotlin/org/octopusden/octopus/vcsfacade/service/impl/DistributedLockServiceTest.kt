@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -114,5 +115,30 @@ class DistributedLockServiceTest {
         val key = DistributedLockService.repositoryLockKey("repo-1")
         assertTrue(key.contains("repo-1"))
         assertTrue(key.contains("vcs-facade:indexer:repository"))
+    }
+
+    @Test
+    fun withLockReportsOwnership() {
+        doReturn(true).`when`(rlock).tryLock()
+        doReturn(true).`when`(rlock).isHeldByThread(anyLong())
+
+        var owner = false
+        service.withLock("test-key") { isOwner -> owner = isOwner() }
+
+        assertTrue(owner)
+        verify(rlock).isHeldByThread(anyLong())
+        verify(rlock).unlock()
+    }
+
+    @Test
+    fun withLockReportsLostOwnership() {
+        doReturn(true).`when`(rlock).tryLock()
+        doReturn(false).`when`(rlock).isHeldByThread(anyLong())
+
+        var owner = true
+        service.withLock("test-key") { isOwner -> owner = isOwner() }
+
+        assertFalse(owner)
+        verify(rlock).unlock()
     }
 }

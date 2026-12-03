@@ -13,7 +13,7 @@ class DistributedLockService(
 ) {
     fun <T> withLock(
         key: String,
-        task: () -> T,
+        task: (isOwner: () -> Boolean) -> T,
     ): T? {
         val lock = redissonClient.getLock(key)
         val acquired = try {
@@ -27,7 +27,7 @@ class DistributedLockService(
             return null
         }
         try {
-            return task()
+            return task { lock.isHeldByThread(Thread.currentThread().threadId()) }
         } finally {
             try {
                 if (lock.isHeldByCurrentThread) {
@@ -39,7 +39,7 @@ class DistributedLockService(
         }
     }
 
-    fun <T> withLeaderLock(task: () -> T): T? = withLock(LEADER_LOCK_KEY, task)
+    fun <T> withLeaderLock(task: () -> T): T? = withLock(LEADER_LOCK_KEY) { task() }
 
     companion object {
         private val log = LoggerFactory.getLogger(DistributedLockService::class.java)
