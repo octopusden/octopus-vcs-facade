@@ -136,4 +136,33 @@ class ProvisioningMarkerTest {
     fun `a continuation line after prose counts as prose`() {
         assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\n  more prose\nProvisioning-Marker: m1"))
     }
+
+    @Test
+    fun `comment lines do not count as prose`() {
+        val comments = (1..7).joinToString("\n") { "# c$it" }
+        assertEquals(
+            "m1",
+            ProvisioningMarker.parse("Subject\n\n$comments\nSigned-off-by: Alice <alice@example.com>\nProvisioning-Marker: m1"),
+        )
+        assertEquals("m1", ProvisioningMarker.parse("Subject\n\n# note\nProvisioning-Marker: m1"))
+    }
+
+    @Test
+    fun `a paragraph of only comment lines is not a trailer block`() {
+        assertNull(ProvisioningMarker.parse("Subject\n\n# note\n# other"))
+    }
+
+    @Test
+    fun `trailing comment paragraphs are ignored`() {
+        assertEquals("m1", ProvisioningMarker.parse("Subject\n\nProvisioning-Marker: m1\n\n# note\n\n# other\n"))
+    }
+
+    @Test
+    fun `a continuation line after a comment line counts as prose`() {
+        assertEquals(
+            "m1",
+            ProvisioningMarker.parse("Subject\n\nSigned-off-by: A <a@example.org>\nProvisioning-Marker: m1\n# note\n  cont"),
+        )
+        assertNull(ProvisioningMarker.parse("Subject\n\nProvisioning-Marker: m1\n# note\n  cont\nFoo: bar"))
+    }
 }

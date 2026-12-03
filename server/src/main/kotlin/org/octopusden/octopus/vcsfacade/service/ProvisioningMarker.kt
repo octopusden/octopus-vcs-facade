@@ -9,6 +9,8 @@ object ProvisioningMarker {
      */
     const val TRAILER_KEY = "Provisioning-Marker"
 
+    private const val COMMENT_PREFIX = "#"
+
     private val trailerLine = Regex("^([A-Za-z0-9][A-Za-z0-9-]*)[ \\t]*:(.*)$")
 
     // Prefixes of the trailer lines Git generates itself, matched case-sensitively like Git does
@@ -23,15 +25,17 @@ object ProvisioningMarker {
      * a quarter of its lines are trailers. A trailer line is a `Key: value` line or a Git-generated one; a line
      * starting with whitespace continues the preceding trailer, and counts as prose after a non-trailer line or at
      * the start. The key matches without regard to case, continuation lines are joined with a single space, the value
-     * is trimmed, other trailers are ignored. With several marker trailers the last one counts.
+     * is trimmed, other trailers are ignored. Lines starting with `#` are comments and ignored, as in Git: they count
+     * neither as trailer nor as prose, trailing ones are dropped, and a continuation line right after one counts as
+     * prose. With several marker trailers the last one counts.
      */
     fun parse(message: String?): String? {
         if (message.isNullOrBlank()) return null
         val lines = message
             .replace("\r\n", "\n")
             .replace('\r', '\n')
-            .trimEnd()
             .split('\n')
+            .dropLastWhile { it.isBlank() || isComment(it) }
         val blankIndex = lines.indexOfLast { it.isBlank() }
         if (lines.take(blankIndex + 1).all { it.isBlank() }) return null
         val block = classify(lines.drop(blankIndex + 1))
@@ -44,6 +48,8 @@ object ProvisioningMarker {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
     }
+
+    private fun isComment(line: String) = line.startsWith(COMMENT_PREFIX)
 
     // key is null for Git-generated lines without a Key: value shape
     private class TrailerBlock(
@@ -62,7 +68,9 @@ object ProvisioningMarker {
         var recognized = false
         var previousIsTrailer = false
         for (line in blockLines) {
-            if (line.first().isWhitespace()) {
+            if (isComment(line)) {
+                previousIsTrailer = false
+            } else if (line.first().isWhitespace()) {
                 if (previousIsTrailer) {
                     trailers
                         .last()
@@ -72,18 +80,18 @@ object ProvisioningMarker {
                 } else {
                     nonTrailerLines++
                 }
-                continue
-            }
-            val match = trailerLine.matchEntire(line)
-            val generated = GIT_GENERATED_PREFIXES.any { line.startsWith(it) }
-            if (match != null || generated) {
-                trailerLines++
-                if (generated) recognized = true
-                trailers += (match?.groupValues?.get(1)) to StringBuilder(match?.groupValues?.get(2) ?: "")
-                previousIsTrailer = true
             } else {
-                nonTrailerLines++
-                previousIsTrailer = false
+                val match = trailerLine.matchEntire(line)
+                val generated = GIT_GENERATED_PREFIXES.any { line.startsWith(it) }
+                if (match != null || generated) {
+                    trailerLines++
+                    if (generated) recognized = true
+                    trailers += (match?.groupValues?.get(1)) to StringBuilder(match?.groupValues?.get(2) ?: "")
+                    previousIsTrailer = true
+                } else {
+                    nonTrailerLines++
+                    previousIsTrailer = false
+                }
             }
         }
         return TrailerBlock(trailers, trailerLines, nonTrailerLines, recognized)
