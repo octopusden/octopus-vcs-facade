@@ -45,7 +45,8 @@ any write after the first commit; providers other than Bitbucket and Gitea.
 
 ### D2. The marker
 
-- An opaque string from the caller: non-blank, a single line, no leading or trailing whitespace,
+- An opaque string from the caller: non-blank, a single line of printable characters (no control or line-separator
+  characters, so the trailer can be read back), no leading or trailing whitespace,
   at most 255 characters (taken as the smaller description limit of the two providers; the ft
   suite stores a 255-character marker on both). Surrounding whitespace is refused rather than
   trimmed, so the description and the trailer can both be compared exactly.
@@ -125,7 +126,7 @@ Read the state first, then:
 ### D5. The push
 
 - **No working tree.** The commit is built in a temporary bare repository on disk: each zip
-  entry is streamed into a blob with JGit's `ObjectInserter`, the tree is built with `DirCache`
+  entry is streamed from the stored upload (a temporary file, D6) into a blob with JGit's `ObjectInserter`, the tree is built with `DirCache`
   using the entry's mode (`100644`, `100755` when the zip marks it executable, `120000` for a
   symlink), and one
   parentless commit is made. Nothing is unpacked to the filesystem, so modes come out exact on
@@ -153,18 +154,37 @@ Read the state first, then:
 
 Before anything is written, and before the repository is created:
 
-- the part is a zip that opens;
-- no entry has a path segment `.git`;
+- `content` is a file part (with a filename), not a plain form field, and is a zip that opens;
+- entry names and symlink targets are UTF-8 with no NUL: a name is taken from the bytes the zip
+  library used (the raw name, with or without the UTF-8 flag, or a Unicode path extra field whose
+  CRC matches), and those bytes must be valid UTF-8. Legacy code pages (CP437, CP866, ...) can't be
+  told apart from the bytes alone, so guessing one would create wrong file names; such a zip is
+  rejected instead;
+- no entry has a path segment `.git`, which includes what Git itself treats as `.git` on NTFS and HFS+ (both
+  protections are on by default): `.git` followed by dots or spaces, `git~1`, an alternate data stream
+  (`.git::$INDEX_ALLOCATION`), and `.git` with HFS+-ignorable Unicode code points inserted; a symlink must not be
+  named like one of Git's special files (`.gitmodules`, `.gitattributes`, `.gitignore`, `.mailmap`, in the same
+  NTFS and HFS+ forms, with their 8.3 short names), which Git refuses as symlinks;
 - no entry is absolute or escapes the root after normalising `..`; no symlink points outside the
-  root;
-- no two entries have the same path;
+  root, where a target is resolved as a file system would, through the other symlinks of the
+  archive (`a -> .` with `b -> a/..` escapes), with at most 40 hops and no loops; a target that
+  does not exist stays allowed while it is inside the root;
+- no two entries have the same path; a directory entry carries no data, follows the same path
+  rules, and may be named once (a directory only implied by files below it is fine);
 - the upload is at most `vcs-facade.provisioning.max-content-size` (default 50 MB); Spring's
-  multipart limits are set to match, and a larger upload answers `413`;
-- **zip-bomb guard:** the entries inflate to at most 10 × `max-content-size` in total, checked
+  multipart limits are set to match, and a larger upload answers `413`. Tomcat's `maxSwallowSize` is set to twice
+  the request limit (at least its 2 MB default), so a rejection sent before the body is read still reaches a client
+  that is writing it; far beyond that, Tomcat closes the connection;
+- the upload is stored in a temporary file and read from there, so it does not sit on the heap; the file is deleted
+  in every outcome, and nothing is unpacked to the file system;
+- **zip-bomb guard:** the central directory is counted straight from the file, before the zip library reads it, and
+  refused above 100,000 entries whatever count it states; the entries inflate to at most 10 × `max-content-size` in total, checked
   against the bytes actually read, not only the sizes the zip declares, and there are at most
   100,000 entries.
 
-A failed check answers `400 INVALID_CONTENT` naming the first offending entry; nothing is
+A failed check answers `400 INVALID_CONTENT` naming the first offending entry as the zip is read; symlink chains,
+which can only be judged once every entry is read, are checked after that, so a problem with a single entry anywhere
+in the zip is reported before a chain problem. Nothing is
 created. Unix modes are read with a zip library that exposes them (Apache Commons Compress), so
 executable bits survive. Symlinks inside the root are kept as symlinks (`120000`).
 
@@ -196,7 +216,9 @@ executable bits survive. Symlinks inside the root are kept as symlinks (`120000`
   disabled case needs its own `permitAll` chain (as CRS `AnonymousSecurityConfig` does);
   without it Spring Boot's default chain would put basic auth on every endpoint. Disabled, no
   `auth-server.*` settings are needed.
-- No token → `401`; a token without the permission → `403`.
+- No token → `401`; a token without the permission → `403`. For the create both are settled in the security
+  chain, and the allow-list in an interceptor that reads `sshUrl` from the query string, all before the multipart
+  body is parsed, so an oversized upload from an unauthorised caller or for a forbidden target answers `403`, not `413`.
 - Per VCS service, under `vcs-facade.vcs.services[].provisioning`:
   - a credential (`token`, or `username` and `password`) used only for creating and pushing;
   - `allowed-groups`: the Bitbucket project keys or Gitea organisations provisioning may touch.

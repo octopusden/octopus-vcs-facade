@@ -96,7 +96,8 @@ description and `branch` as its default branch, both in the same VCS call that c
 when content is sent, push it to `branch` as exactly one commit whose message ends with the
 trailer `Provisioning-Marker: <marker>`. It SHALL answer `201`.
 
-The marker SHALL be non-blank, a single line without leading or trailing whitespace and at most
+The marker SHALL be non-blank, a single line of printable characters (no control or line-separator characters)
+without leading or trailing whitespace and at most
 255 characters, and `branch` SHALL be
 given. Otherwise the answer is `400 INVALID_REQUEST` and nothing is created.
 
@@ -184,8 +185,9 @@ When create made the repository but could not push the content, it SHALL answer
 ### Requirement: Content is checked before anything is written
 
 Create SHALL check the zip before creating the repository and SHALL answer
-`400 INVALID_CONTENT`, creating nothing, when the zip does not open, contains an entry with a
-`.git` path segment, contains an absolute path or a path or symlink that escapes the repository
+`400 INVALID_CONTENT`, creating nothing, when the zip does not open, contains an entry name or
+symlink target that is not UTF-8 or contains NUL, contains an entry with a
+`.git` path segment, contains an absolute path or a path or symlink (also through other symlinks of the zip) that escapes the repository
 root. An upload larger than `vcs-facade.provisioning.max-content-size` SHALL answer `413`.
 
 #### Scenario: Zip with a .git directory

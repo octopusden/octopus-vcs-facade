@@ -216,6 +216,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.security:spring-security-oauth2-resource-server")
     implementation("org.springframework.security:spring-security-oauth2-jose")
+    implementation("org.apache.commons:commons-compress:${properties["commons-compress.version"]}")
     implementation("org.octopusden.octopus-cloud-commons:octopus-security-common:${properties["octopus-cloud-commons.version"]}")
     implementation("org.springframework.retry:spring-retry")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
@@ -233,6 +234,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation(project(":test-common"))
+    // The real client, to see what it gets from the running server.
+    testImplementation(project(":client"))
     // Gradle no longer puts the JUnit Platform launcher on the test runtime classpath itself.
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
