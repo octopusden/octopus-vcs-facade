@@ -87,6 +87,33 @@ class VcsClientAuthorizationLogFilterTest {
         assertEquals(1, context.turboFilterList.count { it is VcsClientAuthorizationLogFilter })
     }
 
+    @Test
+    fun `the filter survives a context reset`() {
+        VcsClientLogRedaction.register(context)
+        context.reset()
+        assertEquals(1, context.turboFilterList.count { it is VcsClientAuthorizationLogFilter })
+        val reply =
+            context.turboFilterList.first().decide(
+                null,
+                context.getLogger(GiteaClient::class.java.name),
+                Level.DEBUG,
+                "[Client#call()] Authorization: Bearer secret-token",
+                null,
+                null,
+            )
+        assertEquals(FilterReply.DENY, reply)
+    }
+
+    @Test
+    fun `registering twice and resetting leaves one filter and one listener`() {
+        VcsClientLogRedaction.register(context)
+        VcsClientLogRedaction.register(context)
+        context.reset()
+        context.reset()
+        assertEquals(1, context.turboFilterList.count { it is VcsClientAuthorizationLogFilter })
+        assertEquals(1, context.copyOfListenerList.size)
+    }
+
     @Nested
     inner class FeignLogging {
         private val appender = ListAppender<ILoggingEvent>()
