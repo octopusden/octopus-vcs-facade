@@ -97,4 +97,43 @@ class ProvisioningMarkerTest {
     fun `a continuation line cannot start the block`() {
         assertNull(ProvisioningMarker.parse("Subject\n\n  Provisioning-Marker: m1"))
     }
+
+    @Test
+    fun `a mixed block with a Signed-off-by trailer is a trailer block`() {
+        assertEquals(
+            "m1",
+            ProvisioningMarker.parse("Subject\n\nSome prose\nSigned-off-by: Alice <alice@example.com>\nProvisioning-Marker: m1"),
+        )
+    }
+
+    @Test
+    fun `the same mixed block without a Git-generated trailer is not`() {
+        assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\nProvisioning-Marker: m1"))
+    }
+
+    @Test
+    fun `a mixed block with too much prose is not a trailer block`() {
+        val prose = (1..7).joinToString("\n") { "prose $it" }
+        assertNull(ProvisioningMarker.parse("Subject\n\n$prose\nSigned-off-by: A <a@example.org>\nProvisioning-Marker: m1"))
+        // 2 trailers against 6 prose lines is still accepted
+        val lessProse = (1..6).joinToString("\n") { "prose $it" }
+        assertEquals(
+            "m1",
+            ProvisioningMarker.parse("Subject\n\n$lessProse\nSigned-off-by: A <a@example.org>\nProvisioning-Marker: m1"),
+        )
+    }
+
+    @Test
+    fun `a cherry-pick line counts as a Git-generated trailer`() {
+        assertEquals(
+            "m1",
+            ProvisioningMarker.parse("Subject\n\nSome prose\n(cherry picked from commit 0123abcd)\nProvisioning-Marker: m1"),
+        )
+        assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\n(Cherry picked from commit 0123abcd)\nProvisioning-Marker: m1"))
+    }
+
+    @Test
+    fun `a continuation line after prose counts as prose`() {
+        assertNull(ProvisioningMarker.parse("Subject\n\nSome prose\n  more prose\nProvisioning-Marker: m1"))
+    }
 }
