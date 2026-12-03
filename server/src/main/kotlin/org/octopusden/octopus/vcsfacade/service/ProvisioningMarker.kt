@@ -61,6 +61,42 @@ object ProvisioningMarker {
         fun isValid() = (trailerLines > 0 && nonTrailerLines == 0) || (recognized && trailerLines * 3 >= nonTrailerLines)
     }
 
+    private sealed interface BlockLine {
+        object Comment : BlockLine
+
+        object Continuation : BlockLine
+
+        object Prose : BlockLine
+
+        class Trailer(
+            val key: String?,
+            val value: String,
+            val generated: Boolean,
+        ) : BlockLine
+    }
+
+    private fun classifyLine(
+        line: String,
+        previousIsTrailer: Boolean,
+    ): BlockLine {
+        val match = trailerLine.matchEntire(line)
+        val generated = GIT_GENERATED_PREFIXES.any { line.startsWith(it) }
+        return when {
+            isComment(line) -> BlockLine.Comment
+            line.first().isWhitespace() -> if (previousIsTrailer) BlockLine.Continuation else BlockLine.Prose
+            match != null || generated ->
+                BlockLine.Trailer(match?.groupValues?.get(1), match?.groupValues?.get(2) ?: "", generated)
+            else -> BlockLine.Prose
+        }
+    }
+
+    private fun appendContinuation(
+        value: StringBuilder,
+        line: String,
+    ) {
+        value.append('\n').append(line)
+    }
+
     private fun classify(blockLines: List<String>): TrailerBlock {
         val trailers = mutableListOf<Pair<String?, StringBuilder>>()
         var trailerLines = 0
@@ -68,29 +104,18 @@ object ProvisioningMarker {
         var recognized = false
         var previousIsTrailer = false
         for (line in blockLines) {
-            if (isComment(line)) {
-                previousIsTrailer = false
-            } else if (line.first().isWhitespace()) {
-                if (previousIsTrailer) {
-                    trailers
-                        .last()
-                        .second
-                        .append('\n')
-                        .append(line)
-                } else {
-                    nonTrailerLines++
-                }
-            } else {
-                val match = trailerLine.matchEntire(line)
-                val generated = GIT_GENERATED_PREFIXES.any { line.startsWith(it) }
-                if (match != null || generated) {
-                    trailerLines++
-                    if (generated) recognized = true
-                    trailers += (match?.groupValues?.get(1)) to StringBuilder(match?.groupValues?.get(2) ?: "")
-                    previousIsTrailer = true
-                } else {
+            when (val kind = classifyLine(line, previousIsTrailer)) {
+                BlockLine.Comment -> previousIsTrailer = false
+                BlockLine.Continuation -> appendContinuation(trailers.last().second, line)
+                BlockLine.Prose -> {
                     nonTrailerLines++
                     previousIsTrailer = false
+                }
+                is BlockLine.Trailer -> {
+                    trailerLines++
+                    recognized = recognized || kind.generated
+                    trailers += kind.key to StringBuilder(kind.value)
+                    previousIsTrailer = true
                 }
             }
         }
