@@ -6,6 +6,7 @@ import org.octopusden.octopus.infrastructure.gitea.client.dto.GiteaTag
 import org.octopusden.octopus.vcsfacade.client.common.dto.IndexReport
 import org.octopusden.octopus.vcsfacade.client.common.dto.RefType
 import org.octopusden.octopus.vcsfacade.client.common.dto.Repository
+import org.octopusden.octopus.vcsfacade.config.IndexingEnabledCondition
 import org.octopusden.octopus.vcsfacade.document.RepositoryDocument
 import org.octopusden.octopus.vcsfacade.document.RepositoryInfoDocument
 import org.octopusden.octopus.vcsfacade.dto.GiteaCreateRefEvent
@@ -24,7 +25,7 @@ import org.octopusden.octopus.vcsfacade.service.impl.GiteaService.Companion.toPu
 import org.octopusden.octopus.vcsfacade.service.impl.GiteaService.Companion.toTag
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.annotation.Conditional
 import org.springframework.core.task.AsyncTaskExecutor
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -32,17 +33,12 @@ import java.util.Date
 import java.util.concurrent.Future
 
 @Service
-@ConditionalOnProperty(
-    prefix = "vcs-facade.opensearch",
-    name = ["enabled"],
-    havingValue = "true",
-    matchIfMissing = true,
-)
+@Conditional(IndexingEnabledCondition::class)
 class IndexerServiceImpl(
     private val vcsManager: VcsManager,
     private val openSearchService: OpenSearchService,
     @Qualifier("opensearchIndexScanExecutor") private val opensearchIndexScanExecutor: AsyncTaskExecutor,
-    @Qualifier("isMaster") private val isMaster: Boolean,
+    private val distributedLockService: DistributedLockService,
 ) : IndexerService {
     private fun getIndexingGiteaService(id: String) =
         vcsManager.findVcsServiceById(id)?.let {
@@ -176,7 +172,7 @@ class IndexerServiceImpl(
 
     @Scheduled(cron = "#{ @opensearchIndexScheduleRepositoriesRescanCron }")
     private fun scheduleRepositoriesRescan() =
-        if (isMaster) {
+        distributedLockService.withLeaderLock {
             try {
                 val repositoriesInfo = openSearchService
                     .getRepositoriesInfo()
@@ -194,22 +190,20 @@ class IndexerServiceImpl(
             } catch (e: Exception) {
                 log.error("Unable to schedule repositories for rescan", e)
             }
-        } else {
-            log.trace("Suppress repositories rescan scheduling on non-master instance")
-        }
+        } ?: log.trace("Suppress repositories rescan scheduling on non-leader instance")
 
-    private val repositoryScanQueue = mutableMapOf<RepositoryInfoDocument, Future<*>>()
+    private val repositoryScanQueue = mutableMapOf<String, Future<*>>()
 
     @Scheduled(fixedDelayString = "#{ @opensearchIndexSubmitScheduledRepositoriesScanFixedDelay }")
     private fun submitScheduledRepositoriesScan() =
-        if (isMaster) {
+        distributedLockService.withLeaderLock {
             try {
                 repositoryScanQueue.filterValues { it.isDone }.keys.forEach {
                     repositoryScanQueue.remove(it)
                 }
-                openSearchService.getRepositoriesInfo(scanRequired = true).forEach {
-                    repositoryScanQueue.computeIfAbsent(it) { repositoryInfoDocument ->
-                        opensearchIndexScanExecutor.submit { scan(repositoryInfoDocument.repository) }
+                openSearchService.getRepositoriesInfo(scanRequired = true).forEach { info ->
+                    repositoryScanQueue.computeIfAbsent(info.repository.id) {
+                        opensearchIndexScanExecutor.submit { scan(info.repository) }
                     }
                 }
                 if (log.isTraceEnabled) {
@@ -220,22 +214,30 @@ class IndexerServiceImpl(
             } catch (e: Exception) {
                 log.error("Unable to submit repositories for scan", e)
             }
-        } else {
-            log.trace("Suppress repositories scan submitting on non-master instance")
-        }
+        } ?: log.trace("Suppress repositories scan submitting on non-leader instance")
 
     fun scan(repositoryDocument: RepositoryDocument) =
-        try {
-            val resolved = resolveRepository(repositoryDocument)
-            if (resolved != null && resolved.repositoryDocument == repositoryDocument) {
-                indexRepository(resolved)
-            } else {
-                removeRepositoryFromIndex(repositoryDocument)
+        distributedLockService.withLock(DistributedLockService.repositoryLockKey(repositoryDocument.id)) { isOwner ->
+            try {
+                val currentInfo = openSearchService.findRepositoryInfoById(repositoryDocument.id)
+                if (currentInfo?.scanRequired == false) {
+                    log.trace("Skip scan of {}: already indexed by another instance", repositoryDocument.sshUrl)
+                    return@withLock
+                }
+                consumeScanRequest(repositoryDocument, currentInfo?.lastScanAt)
+                val resolved = resolveRepository(repositoryDocument)
+                if (resolved != null && resolved.repositoryDocument == repositoryDocument) {
+                    indexRepository(resolved, isOwner)
+                    ensureOwned(isOwner)
+                    markScanCompleted(resolved.repositoryDocument)
+                } else {
+                    removeRepositoryFromIndex(repositoryDocument, isOwner)
+                }
+                log.info("Scanning of {} repository completed successfully", repositoryDocument.sshUrl)
+            } catch (e: Exception) {
+                handleScanFailure(repositoryDocument, e)
             }
-            log.info("Scanning of {} repository completed successfully", repositoryDocument.sshUrl)
-        } catch (e: Exception) {
-            handleScanFailure(repositoryDocument, e)
-        }
+        } ?: log.trace("Skip scan of {}: lock not acquired", repositoryDocument.sshUrl)
 
     private fun resolveRepository(repositoryDocument: RepositoryDocument): ResolvedRepository? {
         val vcsService = vcsManager.findVcsServiceById(repositoryDocument.vcsServiceId) ?: return null
@@ -249,21 +251,22 @@ class IndexerServiceImpl(
         return ResolvedRepository(vcsService, foundRepositoryDocument)
     }
 
-    private fun indexRepository(resolved: ResolvedRepository) {
+    private fun indexRepository(
+        resolved: ResolvedRepository,
+        isOwner: () -> Boolean,
+    ) {
         val repository = resolved.repositoryDocument
         val vcsService = resolved.vcsService
-        log.debug("Update {} repository info in index", repository.sshUrl)
-        openSearchService.saveRepositoriesInfo(
-            sequenceOf(RepositoryInfoDocument(repository, false, Date())),
-        )
-        updateRefs(repository, vcsService)
-        updateCommits(repository, vcsService)
-        updatePullRequests(repository, vcsService)
+        log.debug("Index {} repository refs, commits and pull requests", repository.sshUrl)
+        updateRefs(repository, vcsService, isOwner)
+        updateCommits(repository, vcsService, isOwner)
+        updatePullRequests(repository, vcsService, isOwner)
     }
 
     private fun updateRefs(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository refs in index", repository.sshUrl)
         val foundRefsIds = openSearchService.findRefsIdsByRepositoryId(repository.id)
@@ -272,6 +275,7 @@ class IndexerServiceImpl(
         )
         val savedTagsIds = saveTags(repository, vcsService)
         if (savedTagsIds != null) {
+            ensureOwned(isOwner)
             openSearchService.deleteRefsByIds(foundRefsIds - savedBranchesIds - savedTagsIds)
         } else {
             log.warn(
@@ -297,6 +301,7 @@ class IndexerServiceImpl(
     private fun updateCommits(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository commits in index", repository.sshUrl)
         val foundCommitsIds = openSearchService.findCommitsIdsByRepositoryId(repository.id)
@@ -305,22 +310,29 @@ class IndexerServiceImpl(
                 .getBranchesCommitGraph(repository.group, repository.name)
                 .map { it.toDocument(repository) },
         )
+        ensureOwned(isOwner)
         openSearchService.deleteCommitsByIds(foundCommitsIds - savedCommitsIds)
     }
 
     private fun updatePullRequests(
         repository: RepositoryDocument,
         vcsService: VcsService,
+        isOwner: () -> Boolean,
     ) {
         log.debug("Update {} repository pull requests in index", repository.sshUrl)
         val foundPullRequestsIds = openSearchService.findPullRequestsIdsByRepositoryId(repository.id)
         val savedPullRequestsIds = openSearchService.savePullRequests(
             vcsService.getPullRequests(repository.group, repository.name).map { it.toDocument(repository) },
         )
+        ensureOwned(isOwner)
         openSearchService.deletePullRequestsByIds(foundPullRequestsIds - savedPullRequestsIds)
     }
 
-    private fun removeRepositoryFromIndex(repositoryDocument: RepositoryDocument) {
+    private fun removeRepositoryFromIndex(
+        repositoryDocument: RepositoryDocument,
+        isOwner: () -> Boolean,
+    ) {
+        ensureOwned(isOwner)
         log.debug("Remove {} repository pull-requests from index", repositoryDocument.sshUrl)
         openSearchService.deletePullRequestsByRepositoryId(repositoryDocument.id)
         log.debug("Remove {} repository commits from index", repositoryDocument.sshUrl)
@@ -331,11 +343,39 @@ class IndexerServiceImpl(
         openSearchService.deleteRepositoryInfoById(repositoryDocument.id)
     }
 
+    private fun consumeScanRequest(
+        repositoryDocument: RepositoryDocument,
+        lastScanAt: Date?,
+    ) {
+        log.debug("Consume scan request for {} repository", repositoryDocument.sshUrl)
+        openSearchService.saveRepositoriesInfo(
+            sequenceOf(RepositoryInfoDocument(repositoryDocument, false, lastScanAt)),
+        )
+    }
+
+    private fun markScanCompleted(repositoryDocument: RepositoryDocument) {
+        log.debug("Complete scan of {} repository", repositoryDocument.sshUrl)
+        val current = openSearchService.findRepositoryInfoById(repositoryDocument.id)
+        val scanRequired = current?.scanRequired == true
+        openSearchService.saveRepositoriesInfo(
+            sequenceOf(RepositoryInfoDocument(repositoryDocument, scanRequired, Date())),
+        )
+    }
+
+    private fun ensureOwned(isOwner: () -> Boolean) {
+        if (!isOwner()) {
+            throw LockLostException()
+        }
+    }
+
     private fun handleScanFailure(
         repositoryDocument: RepositoryDocument,
         e: Exception,
     ) {
-        if (e.isAccessDenied()) {
+        if (e is LockLostException) {
+            log.warn("Scan of {} repository aborted: repository lock lost", repositoryDocument.sshUrl)
+            openSearchService.saveRepositoriesInfo(sequenceOf(RepositoryInfoDocument(repositoryDocument)))
+        } else if (e.isAccessDenied()) {
             log.warn("Scanning of {} repository skipped: access denied", repositoryDocument.sshUrl)
             log.debug("Access denied details for {} repository", repositoryDocument.sshUrl, e)
             openSearchService.saveRepositoriesInfo(
@@ -351,6 +391,8 @@ class IndexerServiceImpl(
         val vcsService: VcsService,
         val repositoryDocument: RepositoryDocument,
     )
+
+    private class LockLostException : IllegalStateException("Repository lock lost during scan")
 
     companion object {
         private val log = LoggerFactory.getLogger(IndexerServiceImpl::class.java)

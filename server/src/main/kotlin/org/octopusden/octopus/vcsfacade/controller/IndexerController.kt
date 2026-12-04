@@ -3,6 +3,7 @@ package org.octopusden.octopus.vcsfacade.controller
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.servlet.http.HttpServletRequest
 import org.octopusden.octopus.vcsfacade.client.common.dto.IndexReport
+import org.octopusden.octopus.vcsfacade.config.IndexingEnabledCondition
 import org.octopusden.octopus.vcsfacade.config.OpenSearchConfig
 import org.octopusden.octopus.vcsfacade.dto.GiteaCreateRefEvent
 import org.octopusden.octopus.vcsfacade.dto.GiteaDeleteRefEvent
@@ -11,7 +12,7 @@ import org.octopusden.octopus.vcsfacade.dto.GiteaPushEvent
 import org.octopusden.octopus.vcsfacade.exception.InvalidSignatureException
 import org.octopusden.octopus.vcsfacade.service.IndexerService
 import org.slf4j.LoggerFactory
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.annotation.Conditional
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestHeader
@@ -23,12 +24,7 @@ import javax.crypto.spec.SecretKeySpec
 
 @RestController
 @RequestMapping("rest/api/1/indexer")
-@ConditionalOnProperty(
-    prefix = "vcs-facade.opensearch",
-    name = ["enabled"],
-    havingValue = "true",
-    matchIfMissing = true,
-)
+@Conditional(IndexingEnabledCondition::class)
 class IndexerController(
     openSearchProperties: OpenSearchConfig.OpenSearchProperties,
     private val indexerService: IndexerService,
