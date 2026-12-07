@@ -1,6 +1,7 @@
 package org.octopusden.octopus.vcsfacade.service
 
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -22,25 +23,29 @@ internal class PathNode(
 
     val isLeaf get() = kind == Kind.FILE || kind == Kind.SYMLINK
 
-    /** The first child of each case-folded name, kept as children are added so a folded lookup is one map access. */
+    /** The first child of each name as checked out (see [checkedOutName]), kept as children are added so that lookup is one map access. */
     private var foldedChildren: HashMap<String, PathNode>? = null
 
     fun child(name: String) = children?.get(name)
 
     /**
-     * The child named [name] exactly, else the first child whose name differs only in case. Only symlink resolution
-     * uses this: a checkout on a case-insensitive file system (Windows, macOS) reads `D` as `d`.
+     * The child named [name] exactly, else the first child whose name a Windows or macOS checkout reads as the same:
+     * one that differs only in case, Unicode normalization or HFS+ ignorable characters. Only symlink resolution uses this.
      */
-    fun childIgnoringCase(name: String) = child(name) ?: foldedChildren?.get(name.lowercase(Locale.ROOT))
+    fun childAsCheckedOut(name: String) = child(name) ?: foldedChildren?.get(checkedOutName(name))
 
     fun add(
         name: String,
         kind: Kind,
     ) = PathNode(kind, this).also { node ->
         (children ?: HashMap<String, PathNode>().also { children = it })[name] = node
-        (foldedChildren ?: HashMap<String, PathNode>().also { foldedChildren = it }).putIfAbsent(name.lowercase(Locale.ROOT), node)
+        (foldedChildren ?: HashMap<String, PathNode>().also { foldedChildren = it }).putIfAbsent(checkedOutName(name), node)
     }
 }
+
+/** [name] as a case- and normalization-insensitive file system (Windows, macOS) compares it: no HFS+ ignorables, NFC, lower case. */
+internal fun checkedOutName(name: String): String =
+    Normalizer.normalize(GitPathRules.withoutIgnorables(name), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
 /**
  * The paths an uploaded zip has claimed so far, as a tree, so each claim walks its segments once. A claim that
@@ -125,9 +130,9 @@ internal class ArchivePaths {
  * of the archive, so a chain like `a -> .` and `b -> a/..` cannot climb out of the root. A target that does not exist
  * in the archive is allowed as long as it stays inside the root.
  *
- * Names are looked up exactly first, then ignoring case, since a checkout on a case-insensitive file system
- * (Windows, macOS) reads `D` as `d`: with `d -> .`, a link `x -> D/..` would otherwise look inside the root and
- * climb out of it there. A name that matches nothing either way stays outside the archive, as before.
+ * Names are looked up exactly first, then ignoring case, Unicode normalization and HFS+ ignorable characters,
+ * since a checkout on Windows or macOS reads `D` as `d`: with `d -> .`, a link `x -> D/..` would otherwise look inside
+ * the root and climb out of it there. A name that matches nothing either way stays outside the archive, as before.
  *
  * The work is bounded: a chain is at most [MAX_HOPS] links long, counting the link being checked, and all links of
  * one zip together take at most [maxSteps] steps (one per path segment processed).
@@ -208,7 +213,7 @@ internal class SymlinkChains(
                 missing++
                 return null
             }
-            val child = current.childIgnoringCase(segment)
+            val child = current.childAsCheckedOut(segment)
             when {
                 child == null -> missing = 1
                 child.kind == PathNode.Kind.SYMLINK -> {

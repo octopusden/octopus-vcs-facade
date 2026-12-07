@@ -96,7 +96,7 @@ internal object GitPathRules {
     ) = name.drop(from).all { it == ' ' || it == '.' }
 
     /** HFS+ ignores these code points when it compares names. */
-    private fun withoutIgnorables(segment: String) = segment.filterNot { it in IGNORABLES }
+    internal fun withoutIgnorables(segment: String) = segment.filterNot { it in IGNORABLES }
 }
 
 // Git compares these names with ASCII-only case folding (e.g. is_ntfs_dotgit), so `.gıt` with a dotless i is not `.git`.

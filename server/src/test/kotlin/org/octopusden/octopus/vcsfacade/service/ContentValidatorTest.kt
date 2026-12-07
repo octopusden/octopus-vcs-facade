@@ -174,6 +174,23 @@ class ContentValidatorTest {
     }
 
     @Test
+    fun `a symlink that climbs out only where the file system ignores Unicode normalization is rejected`() {
+        // NFC and NFD spellings of e-acute are one entry on macOS, so the link to '.' makes x/.. climb out of the root.
+        rejected(TestZips.zip { symlink("\u00e9", ".").symlink("x", "e\u0301/..") })
+        rejected(TestZips.zip { symlink("e\u0301", ".").symlink("x", "\u00e9/..") })
+    }
+
+    @Test
+    fun `a symlink that climbs out only where the file system ignores HFS ignorable characters is rejected`() {
+        rejected(TestZips.zip { symlink("d", ".").symlink("x", "d\u200c/..") })
+    }
+
+    @Test
+    fun `a normalized symlink that stays inside is accepted`() {
+        validator.validate(TestZips.zip { directory("sub/").symlink("\u00e9", "sub").symlink("x", "e\u0301/..") })
+    }
+
+    @Test
     fun `an exact name is preferred to a case-folded one`() {
         // D is the directory sub, not the link d to '.', so x stays inside; the order of the entries does not matter
         validator.validate(TestZips.zip { directory("sub/").symlink("d", ".").symlink("D", "sub").symlink("x", "D/..") })
