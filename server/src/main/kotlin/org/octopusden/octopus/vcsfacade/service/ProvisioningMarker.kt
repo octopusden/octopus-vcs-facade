@@ -11,7 +11,7 @@ object ProvisioningMarker {
 
     private const val COMMENT_PREFIX = "#"
 
-    private val trailerLine = Regex("^([A-Za-z0-9][A-Za-z0-9-]*)[ \\t]*:(.*)$")
+    private val trailerLine = Regex("([A-Za-z0-9][A-Za-z0-9-]*)[ \\t]*:([^\n]*)")
 
     // Prefixes of the trailer lines Git generates itself, matched case-sensitively like Git does
     private val GIT_GENERATED_PREFIXES = listOf("Signed-off-by: ", "(cherry picked from commit ")

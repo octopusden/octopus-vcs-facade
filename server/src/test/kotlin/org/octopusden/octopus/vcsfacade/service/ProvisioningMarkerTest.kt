@@ -165,4 +165,12 @@ class ProvisioningMarkerTest {
         )
         assertNull(ProvisioningMarker.parse("Subject\n\nProvisioning-Marker: m1\n# note\n  cont\nFoo: bar"))
     }
+
+    @Test
+    fun `a marker with a Unicode line terminator round-trips`() {
+        listOf('\u0085', '\u2028', '\u2029').forEach { terminator ->
+            val marker = "m${terminator}1"
+            assertEquals(marker, ProvisioningMarker.parse("Subject\n\nProvisioning-Marker:  $marker  \n"))
+        }
+    }
 }
