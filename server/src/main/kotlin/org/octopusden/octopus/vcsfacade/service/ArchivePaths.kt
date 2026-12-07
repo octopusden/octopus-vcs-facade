@@ -23,14 +23,22 @@ internal class PathNode(
 
     val isLeaf get() = kind == Kind.FILE || kind == Kind.SYMLINK
 
-    /** The first child of each name as checked out (see [checkedOutName]), kept as children are added so that lookup is one map access. */
+    /**
+     * Whether another child of [parent] has the same checked-out name (see [checkedOutName]) as this one, so that a
+     * checkout may keep either or merge them: `d` and `D`, or `é` written composed and decomposed.
+     */
+    var ambiguous = false
+        private set
+
+    /** The first child of each name as checked out, kept as children are added so that lookup is one map access. */
     private var foldedChildren: HashMap<String, PathNode>? = null
 
     fun child(name: String) = children?.get(name)
 
     /**
      * The child named [name] exactly, else the first child whose name a Windows or macOS checkout reads as the same:
-     * one that differs only in case, Unicode normalization or HFS+ ignorable characters. Only symlink resolution uses this.
+     * one that differs only in case, Unicode normalization or HFS+ ignorable characters. Only symlink resolution uses
+     * this, and it refuses to step through a child that is [ambiguous].
      */
     fun childAsCheckedOut(name: String) = child(name) ?: foldedChildren?.get(checkedOutName(name))
 
@@ -39,7 +47,11 @@ internal class PathNode(
         kind: Kind,
     ) = PathNode(kind, this).also { node ->
         (children ?: HashMap<String, PathNode>().also { children = it })[name] = node
-        (foldedChildren ?: HashMap<String, PathNode>().also { foldedChildren = it }).putIfAbsent(checkedOutName(name), node)
+        val sameName = (foldedChildren ?: HashMap<String, PathNode>().also { foldedChildren = it }).putIfAbsent(checkedOutName(name), node)
+        if (sameName != null) {
+            sameName.ambiguous = true
+            node.ambiguous = true
+        }
     }
 }
 
@@ -137,6 +149,9 @@ internal class ArchivePaths {
  * Names are looked up exactly first, then ignoring case, Unicode normalization and HFS+ ignorable characters,
  * since a checkout on Windows or macOS reads `D` as `d`: with `d -> .`, a link `x -> D/..` would otherwise look inside
  * the root and climb out of it there. A name that matches nothing either way stays outside the archive, as before.
+ * A link that goes through a name another sibling shares as checked out (`d/` and `D/`) is a violation, since the
+ * checkout may keep either or merge them and the target cannot be resolved with certainty. Such siblings are fine
+ * when no link passes through them, as Git allows.
  *
  * The work is bounded: a chain is at most [MAX_HOPS] links long, counting the link being checked, and all links of
  * one zip together take at most [maxSteps] steps (one per path segment processed).
@@ -220,6 +235,7 @@ internal class SymlinkChains(
             val child = current.childAsCheckedOut(segment)
             when {
                 child == null -> missing = 1
+                child.ambiguous -> return "is a symlink through names a case-insensitive checkout cannot tell apart"
                 child.kind == PathNode.Kind.SYMLINK -> {
                     // Followed from its own directory: the link is replaced by its target.
                     if (++hops > MAX_HOPS) return "is a loop or a chain of more than $MAX_HOPS symlinks"

@@ -191,11 +191,28 @@ class ContentValidatorTest {
     }
 
     @Test
-    fun `an exact name is preferred to a case-folded one`() {
-        // D is the directory sub, not the link d to '.', so x stays inside; the order of the entries does not matter
-        validator.validate(TestZips.zip { directory("sub/").symlink("d", ".").symlink("D", "sub").symlink("x", "D/..") })
-        validator.validate(TestZips.zip { directory("sub/").symlink("D", "sub").symlink("d", ".").symlink("x", "D/..") })
+    fun `a symlink through names that differ only in case is rejected, exact or not, in any entry order`() {
+        // d and D may be kept apart or merged by a checkout, so no link can be resolved through either
+        rejected(TestZips.zip { directory("sub/").symlink("d", ".").symlink("D", "sub").symlink("x", "D/..") })
+        rejected(TestZips.zip { directory("sub/").symlink("D", "sub").symlink("d", ".").symlink("x", "D/..") })
         rejected(TestZips.zip { directory("sub/").symlink("D", "sub").symlink("d", ".").symlink("x", "d/..") })
+        val message = rejected(TestZips.zip { directory("d/").directory("D/").symlink("x", "d/..") }).message!!
+        assertTrue(message.contains("cannot tell apart"), message)
+    }
+
+    @Test
+    fun `a symlink through names that differ only in Unicode normalization is rejected, exact or not, in any entry order`() {
+        val first = TestZips.zip { directory("sub/").symlink("\u00e9", "sub").symlink("e\u0301", ".").symlink("x", "\u00c9/..") }
+        val second = TestZips.zip { directory("sub/").symlink("e\u0301", ".").symlink("\u00e9", "sub").symlink("x", "\u00c9/..") }
+        rejected(first)
+        rejected(second)
+        rejected(TestZips.zip { directory("sub/").symlink("\u00e9", "sub").symlink("e\u0301", ".").symlink("x", "\u00e9/..") })
+    }
+
+    @Test
+    fun `names that differ only in case are accepted when no symlink goes through them`() {
+        validator.validate(TestZips.zip { file("a").file("A").symlink("link", "other") })
+        validator.validate(TestZips.zip { file("d/f").file("D/f").symlink("link", "other") })
     }
 
     @Test
