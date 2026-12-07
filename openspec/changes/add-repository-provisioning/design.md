@@ -52,6 +52,9 @@ any write after the first commit; providers other than Bitbucket and Gitea.
 - Written **as the repository description in the create call** (needs external-systems-client
   2.1.0), and as a `Provisioning-Marker: <marker>` trailer on the root commit.
 - vcs-facade compares markers for exact equality and never parses them.
+- The marker is an idempotency key: it lets a caller recognise and finish its own earlier create
+  on retry. It is not proof of who created a repository, since anyone with write access could set
+  the same description or trailer.
 
 ### D3. Repository state
 
