@@ -242,6 +242,30 @@ class ContentValidatorTest {
         rejected(TestZips.zip { symlink("link", "a/e" + marks.repeat(20) + "\u200c" + marks.repeat(20) + "/..") })
     }
 
+    @Test
+    fun `an entry name segment of more than 255 bytes is rejected, 255 are accepted`() {
+        validator.validate(TestZips.zip { file("a".repeat(255)) })
+        val message = rejected(TestZips.zip { file("a".repeat(256)) }).message!!
+        assertTrue(message.contains("path segment longer than 255 bytes"), message)
+        rejected(TestZips.zip { file("dir/" + "a".repeat(256) + "/f") })
+        rejected(TestZips.zip { file("dir\\" + "a".repeat(256)) })
+    }
+
+    @Test
+    fun `segment bytes are counted in UTF-8, not characters`() {
+        validator.validate(TestZips.zip { file("\u00e9".repeat(127)) })
+        rejected(TestZips.zip { file("\u00e9".repeat(128)) })
+    }
+
+    @Test
+    fun `a symlink target segment of more than 255 bytes is rejected, 255 are accepted`() {
+        validator.validate(TestZips.zip { symlink("link", "a/" + "b".repeat(255) + "/..") })
+        val message = rejected(TestZips.zip { symlink("link", "a/" + "b".repeat(256) + "/..") }).message!!
+        assertTrue(message.contains("path segment longer than 255 bytes"), message)
+        validator.validate(TestZips.zip { symlink("link", "\u00e9".repeat(127)) })
+        rejected(TestZips.zip { symlink("link", "\u00e9".repeat(128)) })
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["..\u0000/inside", "a\u0000b", "\u0000"])
     fun `a symlink target with a NUL is rejected, since checkout would cut it there`(target: String) {

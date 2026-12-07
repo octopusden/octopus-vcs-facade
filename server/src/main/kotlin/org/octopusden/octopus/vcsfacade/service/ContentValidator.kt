@@ -18,6 +18,8 @@ import java.nio.file.Path
  * - no entry has a `.git` path segment, is absolute, or leaves the root once `..` and `\` are resolved;
  * - no name or symlink target has a run of more than [MAX_COMBINING_RUN] combining characters, which keeps Unicode
  *   normalization linear when names are compared;
+ * - no name or symlink target has a path segment longer than [MAX_SEGMENT_BYTES] bytes of UTF-8, the strictest common
+ *   file name limit, which also keeps every name that is normalized short;
  * - no symlink points outside the root;
  * - a symlink is followed through the other symlinks of the zip before it counts as inside the root;
  * - nothing is written below a file or a symlink, no path is used twice, and a directory entry carries no data;
@@ -95,8 +97,7 @@ class ContentValidator internal constructor(
         state: Collected,
     ) {
         val name = entry.name
-        if (garbledName(entry)) throw reject(name, "has a name that is not valid UTF-8 (zip it with UTF-8 names)")
-        if (hasLongCombiningRun(name)) throw reject(name, "has a run of more than $MAX_COMBINING_RUN combining characters")
+        nameProblem(entry)?.let { throw reject(name, it) }
         val path = resolveOrReject(name, name) { it }
         val isDirectory = entry.unixMode and FILE_TYPE_MASK == DIRECTORY || entry.isDirectory
         oddKind(entry, isDirectory)?.let { throw reject(name, it) }
@@ -172,6 +173,8 @@ class ContentValidator internal constructor(
         if (read.size > MAX_SYMLINK_TARGET) throw reject(name, "is a symlink with a target of more than $MAX_SYMLINK_TARGET bytes")
         // Git stores the raw bytes, so the text checked here must be exactly what they decode to.
         val target = strictUtf8(read.kept) ?: throw reject(name, "is a symlink whose target is not valid UTF-8")
+        // A target segment that matches no entry still reaches checkedOutName on the walk, so it is kept short too.
+        if (hasLongSegment(target)) throw reject(name, "is a symlink whose target has a path segment longer than $MAX_SEGMENT_BYTES bytes")
         // Only an empty target is missing: whitespace is a valid file name, and Git keeps such a link.
         if (target.isEmpty()) throw reject(name, "is a symlink with no target")
         if (hasLongCombiningRun(target)) {
@@ -241,6 +244,9 @@ class ContentValidator internal constructor(
         /** The Stream-Safe Text Format limit (UAX #15): past it, canonical reordering in NFC takes quadratic time. */
         const val MAX_COMBINING_RUN = 30
 
+        /** The longest file name ext4, NTFS and APFS take; counted in UTF-8 bytes, the strictest of their units. */
+        const val MAX_SEGMENT_BYTES = 255
+
         private const val FILE_TYPE_MASK = 0xF000
         private const val REGULAR_FILE = 0x8000
         private const val DIRECTORY = 0x4000
@@ -249,6 +255,9 @@ class ContentValidator internal constructor(
         private const val MAX_SYMLINK_TARGET = 4096L
         private const val BUFFER_SIZE = 8192
         private val DRIVE = Regex("^[A-Za-z]:")
+
+        /** Whether a segment of [path], split on `/` and `\`, is over [MAX_SEGMENT_BYTES] bytes of UTF-8. */
+        internal fun hasLongSegment(path: String) = path.split('/', '\\').any { it.toByteArray().size > MAX_SEGMENT_BYTES }
 
         /**
          * Whether [text] has more than [MAX_COMBINING_RUN] combining marks (counted as code points) in a row, measured
@@ -344,6 +353,16 @@ private fun garbledName(entry: ZipArchiveEntry): Boolean {
         }
     return source != null && strictUtf8(source) == null
 }
+
+/** The checks of the name's characters, made before it is read as a path: the problem found, `null` when fine. */
+private fun nameProblem(entry: ZipArchiveEntry): String? =
+    when {
+        garbledName(entry) -> "has a name that is not valid UTF-8 (zip it with UTF-8 names)"
+        ContentValidator.hasLongCombiningRun(entry.name) ->
+            "has a run of more than ${ContentValidator.MAX_COMBINING_RUN} combining characters"
+        ContentValidator.hasLongSegment(entry.name) -> "has a path segment longer than ${ContentValidator.MAX_SEGMENT_BYTES} bytes"
+        else -> null
+    }
 
 private fun tooBig(
     entry: String,
