@@ -126,6 +126,11 @@ class ProvisioningController(
     )
     @ApiResponses(
         ApiResponse(
+            responseCode = "415",
+            description = "OTHER: the request is not multipart/form-data, or has no Content-Type",
+            content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+        ),
+        ApiResponse(
             responseCode = "413",
             description = "INVALID_CONTENT: the upload is larger than vcs-facade.provisioning.max-content-size",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],

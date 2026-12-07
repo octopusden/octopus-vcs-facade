@@ -12,6 +12,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
+import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -65,6 +66,14 @@ class ExceptionInfoHandler {
     @ResponseBody
     fun handleMethodNotSupported(exception: HttpRequestMethodNotSupportedException) =
         ErrorResponse(VcsFacadeErrorCode.OTHER, exception.message ?: "Method Not Allowed")
+
+    // A body of another media type, or none (the create takes only multipart/form-data): a caller's mistake, not the
+    // catch-all's 500.
+    @ExceptionHandler(HttpMediaTypeNotSupportedException::class)
+    @ResponseStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+    @ResponseBody
+    fun handleMediaTypeNotSupported(exception: HttpMediaTypeNotSupportedException) =
+        ErrorResponse(VcsFacadeErrorCode.OTHER, exception.message ?: "Unsupported Media Type")
 
     @ExceptionHandler(Exception::class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)

@@ -108,6 +108,7 @@ Errors:
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
+| 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
 | 501    | The create passed every check; it is not implemented yet and writes nothing.                                                |
 | 5xx    | The VCS could not be read. This is never answered as "missing".                                                             |
 

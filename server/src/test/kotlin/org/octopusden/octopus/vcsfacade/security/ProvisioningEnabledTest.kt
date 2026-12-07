@@ -154,6 +154,53 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
         verifyNoInteractions(client)
     }
 
+    @Test
+    fun `create with a JSON body answers 415 OTHER and calls no VCS`() {
+        val client = serveAllowedGroup()
+        mockMvc
+            .perform(
+                post("/rest/api/2/repository")
+                    .queryParam("sshUrl", ALLOWED_URL)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"marker":"m-1","branch":"main"}""")
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(provisioner),
+            ).andExpect(status().isUnsupportedMediaType)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.errorCode").value("OTHER"))
+            .andExpect(jsonPath("$.errorMessage").isNotEmpty)
+        verifyNoInteractions(client)
+    }
+
+    @Test
+    fun `create without a Content-Type answers 415 OTHER and calls no VCS`() {
+        val client = serveAllowedGroup()
+        mockMvc
+            .perform(
+                post("/rest/api/2/repository")
+                    .queryParam("sshUrl", ALLOWED_URL)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(provisioner),
+            ).andExpect(status().isUnsupportedMediaType)
+            .andExpect(jsonPath("$.errorCode").value("OTHER"))
+        verifyNoInteractions(client)
+    }
+
+    @Test
+    fun `the permission is checked before the media type`() {
+        // The chain answers before any handler is chosen, so a caller who may not create never learns about the media type.
+        mockMvc
+            .perform(post("/rest/api/2/repository").queryParam("sshUrl", ALLOWED_URL).contentType(MediaType.APPLICATION_JSON))
+            .andExpect(status().isUnauthorized)
+        mockMvc
+            .perform(
+                post("/rest/api/2/repository")
+                    .queryParam("sshUrl", ALLOWED_URL)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(stranger),
+            ).andExpect(status().isForbidden)
+    }
+
     private fun createWithZip(
         zip: ByteArray,
         sshUrl: String = ALLOWED_URL,
