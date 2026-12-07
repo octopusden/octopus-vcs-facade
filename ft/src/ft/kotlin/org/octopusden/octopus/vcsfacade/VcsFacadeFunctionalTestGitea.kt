@@ -163,7 +163,7 @@ class VcsFacadeFunctionalTestGitea :
 
         val badWithFiles = getCommitWithFiles(sshUrl, badCommit.hash, null)
         Assertions.assertEquals(badCommit.hash, badWithFiles.commit.hash)
-        Assertions.assertTrue(badWithFiles.files.isEmpty())
+        Assertions.assertEquals(1, badWithFiles.files.size)
 
         val goodWithFiles = getCommitWithFiles(sshUrl, goodCommit.hash, null)
         Assertions.assertEquals(goodCommit.hash, goodWithFiles.commit.hash)
@@ -172,7 +172,7 @@ class VcsFacadeFunctionalTestGitea :
         val commitsWithFiles = getCommitsWithFiles(sshUrl, null, null, "master", null)
         val badInRange = commitsWithFiles.single { it.commit.hash == badCommit.hash }
         val goodInRange = commitsWithFiles.single { it.commit.hash == goodCommit.hash }
-        Assertions.assertTrue(badInRange.files.isEmpty())
+        Assertions.assertEquals(1, badInRange.files.size)
         Assertions.assertFalse(goodInRange.files.isEmpty())
     }
 
@@ -192,7 +192,7 @@ class VcsFacadeFunctionalTestGitea :
 
         val indexedBad = findCommitsWithFilesByIssueKeys(setOf(ISSUE_SMALL_BAD), null)
         Assertions.assertEquals(1, indexedBad.size)
-        Assertions.assertTrue(indexedBad.single().files.isEmpty())
+        Assertions.assertEquals(1, indexedBad.single().files.size)
     }
 
     @Test
@@ -211,7 +211,7 @@ class VcsFacadeFunctionalTestGitea :
 
         val indexedBad = findCommitsWithFilesByIssueKeys(setOf(ISSUE_BAD), null)
         Assertions.assertEquals(1, indexedBad.size)
-        Assertions.assertTrue(indexedBad.single().files.isEmpty())
+        Assertions.assertEquals(1, indexedBad.single().files.size)
 
         val indexedGood = findCommitsWithFilesByIssueKeys(setOf(ISSUE_GOOD), null)
         Assertions.assertEquals(1, indexedGood.size)

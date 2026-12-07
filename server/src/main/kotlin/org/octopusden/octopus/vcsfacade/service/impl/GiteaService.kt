@@ -59,12 +59,12 @@ class GiteaService(
      */
     val provisioningClient: GiteaClient? = createProvisioningClient(vcsServiceProperties),
 ) : VcsService(vcsServiceProperties) {
-    private val client: GiteaClient = ResilientGiteaClient(
-        GiteaClassicClient(object : ClientParametersProvider {
+    private val client: GiteaClient = GiteaClassicClient(
+        object : ClientParametersProvider {
             override fun getApiUrl() = httpUrl
 
             override fun getAuth() = vcsServiceProperties.getCredentialProvider()
-        }),
+        },
     )
 
     override fun getRepositoryState(
