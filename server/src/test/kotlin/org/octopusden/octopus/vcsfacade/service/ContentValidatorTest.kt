@@ -203,6 +203,28 @@ class ContentValidatorTest {
         validator.validate(TestZips.zip { symlink("p", "X/y").file("a").file("A") })
     }
 
+    @Test
+    fun `an entry name with a run of more than 30 combining characters is rejected, 30 are accepted`() {
+        val marks = "\u0301"
+        validator.validate(TestZips.zip { file("e" + marks.repeat(30)) })
+        val message = rejected(TestZips.zip { file("dir/e" + marks.repeat(31)) }).message!!
+        assertTrue(message.contains("more than 30 combining characters"), message)
+        // Marks outside the BMP count as one each, and a base character in between starts a new run.
+        rejected(TestZips.zip { file("e" + "\uD834\uDD65".repeat(31)) })
+        validator.validate(TestZips.zip { file("e" + marks.repeat(30) + "e" + marks.repeat(30)) })
+        // An HFS+ ignorable is removed before normalization, so it does not end a run.
+        rejected(TestZips.zip { file("e" + marks.repeat(20) + "\u200c" + marks.repeat(20)) })
+    }
+
+    @Test
+    fun `a symlink target with a run of more than 30 combining characters is rejected, 30 are accepted`() {
+        val marks = "\u0301"
+        validator.validate(TestZips.zip { symlink("link", "a/e" + marks.repeat(30) + "/..") })
+        val message = rejected(TestZips.zip { symlink("link", "a/e" + marks.repeat(31) + "/..") }).message!!
+        assertTrue(message.contains("more than 30 combining characters"), message)
+        rejected(TestZips.zip { symlink("link", "a/e" + marks.repeat(20) + "\u200c" + marks.repeat(20) + "/..") })
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["..\u0000/inside", "a\u0000b", "\u0000"])
     fun `a symlink target with a NUL is rejected, since checkout would cut it there`(target: String) {

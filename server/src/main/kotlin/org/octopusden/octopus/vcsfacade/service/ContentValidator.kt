@@ -16,6 +16,8 @@ import java.nio.file.Path
  *
  * - it opens as a zip;
  * - no entry has a `.git` path segment, is absolute, or leaves the root once `..` and `\` are resolved;
+ * - no name or symlink target has a run of more than [MAX_COMBINING_RUN] combining characters, which keeps Unicode
+ *   normalization linear when names are compared;
  * - no symlink points outside the root;
  * - a symlink is followed through the other symlinks of the zip before it counts as inside the root;
  * - nothing is written below a file or a symlink, no path is used twice, and a directory entry carries no data;
@@ -94,6 +96,7 @@ class ContentValidator internal constructor(
     ) {
         val name = entry.name
         if (garbledName(entry)) throw reject(name, "has a name that is not valid UTF-8 (zip it with UTF-8 names)")
+        if (hasLongCombiningRun(name)) throw reject(name, "has a run of more than $MAX_COMBINING_RUN combining characters")
         val path = resolveOrReject(name, name) { it }
         val isDirectory = entry.unixMode and FILE_TYPE_MASK == DIRECTORY || entry.isDirectory
         oddKind(entry, isDirectory)?.let { throw reject(name, it) }
@@ -171,6 +174,9 @@ class ContentValidator internal constructor(
         val target = strictUtf8(read.kept) ?: throw reject(name, "is a symlink whose target is not valid UTF-8")
         // Only an empty target is missing: whitespace is a valid file name, and Git keeps such a link.
         if (target.isEmpty()) throw reject(name, "is a symlink with no target")
+        if (hasLongCombiningRun(target)) {
+            throw reject(name, "is a symlink whose target has a run of more than $MAX_COMBINING_RUN combining characters")
+        }
         if (GitPathRules.isSpecialFile(path.last())) throw reject(name, "is a symlink named like a Git special file")
         // Only the shape here; whether `..` leaves the root is decided by SymlinkChains, which follows other symlinks
         // (`a -> dir/sub`, `b -> a/../..` stays inside, though a plain reading of `b` climbs out).
@@ -232,6 +238,9 @@ class ContentValidator internal constructor(
         const val MAX_ENTRIES = 100_000
         const val UNCOMPRESSED_FACTOR = 10L
 
+        /** The Stream-Safe Text Format limit (UAX #15): past it, canonical reordering in NFC takes quadratic time. */
+        const val MAX_COMBINING_RUN = 30
+
         private const val FILE_TYPE_MASK = 0xF000
         private const val REGULAR_FILE = 0x8000
         private const val DIRECTORY = 0x4000
@@ -240,6 +249,29 @@ class ContentValidator internal constructor(
         private const val MAX_SYMLINK_TARGET = 4096L
         private const val BUFFER_SIZE = 8192
         private val DRIVE = Regex("^[A-Za-z]:")
+
+        /**
+         * Whether [text] has more than [MAX_COMBINING_RUN] combining marks (counted as code points) in a row, measured
+         * as [checkedOutName] sees it: HFS+ ignorables are removed before normalization, so they neither count nor end a run.
+         */
+        internal fun hasLongCombiningRun(text: String): Boolean {
+            var run = 0
+            var index = 0
+            while (index < text.length) {
+                val codePoint = text.codePointAt(index)
+                index += Character.charCount(codePoint)
+                if (GitPathRules.isIgnorable(codePoint)) continue
+                run = if (isCombiningMark(codePoint)) run + 1 else 0
+                if (run > MAX_COMBINING_RUN) return true
+            }
+            return false
+        }
+
+        private fun isCombiningMark(codePoint: Int) =
+            when (Character.getType(codePoint).toByte()) {
+                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
+                else -> false
+            }
 
         private fun oddKind(
             entry: ZipArchiveEntry,

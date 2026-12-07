@@ -43,7 +43,11 @@ internal class PathNode(
     }
 }
 
-/** [name] as a case- and normalization-insensitive file system (Windows, macOS) compares it: no HFS+ ignorables, NFC, lower case. */
+/**
+ * [name] as a case- and normalization-insensitive file system (Windows, macOS) compares it: no HFS+ ignorables, NFC, lower case.
+ * NFC is linear in the length only when no run of combining marks is long; the validator rejects names and targets
+ * with more than [ContentValidator.MAX_COMBINING_RUN] marks in a row before anything is looked up.
+ */
 internal fun checkedOutName(name: String): String =
     Normalizer.normalize(GitPathRules.withoutIgnorables(name), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
