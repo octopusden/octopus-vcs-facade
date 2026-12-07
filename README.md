@@ -68,7 +68,8 @@ and parsed when the handler reads them, only while provisioning is enabled; othe
 twice that much of a body it has already rejected, so the client sees the answer; an upload far above that may get
 the connection closed instead. A larger `server.tomcat.max-swallow-size` (or a negative one, meaning unlimited) is kept;
 a smaller one is raised to that amount. The upload is stored in a temporary file (`vcs-facade.provisioning.temp-dir`, default
-`java.io.tmpdir`) while it is checked and is deleted afterwards, whatever the outcome.
+`java.io.tmpdir`) while it is checked and is deleted afterwards, whatever the outcome. A configured `temp-dir` must be an
+existing, writable directory, or the service does not start.
 
 ### Endpoints
 

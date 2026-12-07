@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartResolver
 import org.springframework.web.multipart.support.StandardServletMultipartResolver
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -70,11 +71,24 @@ class ProvisioningConfig {
     @Bean
     fun contentValidator(properties: ProvisioningProperties): ContentValidator = ContentValidator(properties.maxContentSize.toBytes())
 
+    /**
+     * A configured `vcs-facade.provisioning.temp-dir` must be an existing, writable directory: checked here so a wrong
+     * setting stops the start, instead of failing every create with a 500. The default, `java.io.tmpdir`, is not checked.
+     *
+     * @throws IllegalStateException when the configured directory is missing, not a directory or not writable
+     */
     @Bean
     fun uploadedZips(
         properties: ProvisioningProperties,
         validator: ContentValidator,
-    ): UploadedZips = UploadedZips(properties.tempDir ?: Path.of(System.getProperty("java.io.tmpdir")), validator)
+    ): UploadedZips {
+        val tempDir = properties.tempDir
+        if (tempDir == null) return UploadedZips(Path.of(System.getProperty("java.io.tmpdir")), validator)
+        check(Files.isDirectory(tempDir) && Files.isWritable(tempDir)) {
+            "vcs-facade.provisioning.temp-dir '$tempDir' must be an existing directory that the server can write to"
+        }
+        return UploadedZips(tempDir, validator)
+    }
 
     companion object {
         private const val REQUEST_OVERHEAD_BYTES = 64L * 1024

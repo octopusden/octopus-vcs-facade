@@ -3,13 +3,18 @@ package org.octopusden.octopus.vcsfacade.config
 import org.apache.catalina.connector.Connector
 import org.apache.coyote.http11.AbstractHttp11Protocol
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.octopusden.octopus.vcsfacade.service.ContentValidator
 import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
 import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.support.StandardServletMultipartResolver
+import java.nio.file.Files
+import java.nio.file.Path
 
 class ProvisioningConfigTest {
     private val tomcatDefault = DataSize.ofMegabytes(2)
@@ -93,5 +98,33 @@ class ProvisioningConfigTest {
     fun `the operator's larger swallow size reaches the connector`() {
         assertEquals(DataSize.ofMegabytes(100).toBytes(), connectorWith(DataSize.ofMegabytes(100)).maxSwallowSize.toLong())
         assertEquals(-1, connectorWith(DataSize.ofBytes(-1)).maxSwallowSize)
+    }
+
+    private fun zipsFor(tempDir: Path?) =
+        ProvisioningConfig().uploadedZips(ProvisioningProperties(tempDir = tempDir), ContentValidator(1024))
+
+    @Test
+    fun `the default temp directory needs no check, an existing writable one is accepted`(
+        @TempDir dir: Path,
+    ) {
+        zipsFor(null)
+        zipsFor(dir)
+    }
+
+    @Test
+    fun `a temp directory that is missing, a file or not writable stops the start`(
+        @TempDir dir: Path,
+    ) {
+        val missing = dir.resolve("missing")
+        val file = Files.createFile(dir.resolve("a-file"))
+        val locked = Files.createDirectory(dir.resolve("locked"))
+        val failures = mutableListOf<Path>(missing, file)
+        if (locked.toFile().setWritable(false) && !Files.isWritable(locked)) failures.add(locked)
+        failures.forEach {
+            val exception = assertThrows(IllegalStateException::class.java) { zipsFor(it) }
+            assertTrue(exception.message!!.contains("vcs-facade.provisioning.temp-dir"), exception.message)
+            assertTrue(exception.message!!.contains(it.toString()), exception.message)
+        }
+        locked.toFile().setWritable(true)
     }
 }
