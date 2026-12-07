@@ -66,7 +66,8 @@ octopus-security:
 and parsed when the handler reads them, only while provisioning is enabled; otherwise Spring's own
 `spring.servlet.multipart.*` settings apply. While provisioning is enabled the server also reads and discards up to
 twice that much of a body it has already rejected, so the client sees the answer; an upload far above that may get
-the connection closed instead. The upload is stored in a temporary file (`vcs-facade.provisioning.temp-dir`, default
+the connection closed instead. A larger `server.tomcat.max-swallow-size` (or a negative one, meaning unlimited) is kept;
+a smaller one is raised to that amount. The upload is stored in a temporary file (`vcs-facade.provisioning.temp-dir`, default
 `java.io.tmpdir`) while it is checked and is deleted afterwards, whatever the outcome.
 
 ### Endpoints

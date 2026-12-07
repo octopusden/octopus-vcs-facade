@@ -5,6 +5,7 @@ import org.apache.coyote.http11.AbstractHttp11Protocol
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
 import org.octopusden.octopus.vcsfacade.service.ContentValidator
 import org.octopusden.octopus.vcsfacade.service.UploadedZips
+import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.web.embedded.tomcat.TomcatConnectorCustomizer
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
 import org.springframework.boot.web.server.WebServerFactoryCustomizer
@@ -49,14 +50,19 @@ class ProvisioningConfig {
      * Tomcat reads and throws away up to `maxSwallowSize` bytes of a request body it did not read before it answers,
      * and drops the connection beyond that; a client that is still writing then sees a broken pipe instead of the
      * 401, 403, 400 or 413. The limit is twice the request limit, so an upload up to twice too large still gets its
-     * answer, and never less than Tomcat's own default. Left as it is while provisioning is off.
+     * answer, and never less than Tomcat's own default. An operator's `server.tomcat.max-swallow-size` is raised to
+     * that when it is lower, and kept when it is higher or negative (unlimited). Left as it is while provisioning is off.
      */
     @Bean
-    fun swallowLimit(properties: ProvisioningProperties): WebServerFactoryCustomizer<TomcatServletWebServerFactory> =
+    fun swallowLimit(
+        properties: ProvisioningProperties,
+        serverProperties: ServerProperties,
+    ): WebServerFactoryCustomizer<TomcatServletWebServerFactory> =
         WebServerFactoryCustomizer { factory ->
             factory.addConnectorCustomizers(
                 TomcatConnectorCustomizer { connector ->
-                    (connector.protocolHandler as? AbstractHttp11Protocol<*>)?.maxSwallowSize = maxSwallowSize(properties)
+                    (connector.protocolHandler as? AbstractHttp11Protocol<*>)?.maxSwallowSize =
+                        maxSwallowSize(properties, serverProperties.tomcat.maxSwallowSize)
                 },
             )
         }
@@ -74,10 +80,17 @@ class ProvisioningConfig {
         private const val REQUEST_OVERHEAD_BYTES = 64L * 1024
         private const val TOMCAT_DEFAULT_SWALLOW_BYTES = 2L * 1024 * 1024
 
-        /** The `maxSwallowSize` for [properties]. */
-        internal fun maxSwallowSize(properties: ProvisioningProperties): Int =
-            maxOf(TOMCAT_DEFAULT_SWALLOW_BYTES, 2 * (properties.maxContentSize.toBytes() + REQUEST_OVERHEAD_BYTES))
-                .coerceAtMost(Int.MAX_VALUE.toLong())
-                .toInt()
+        /**
+         * The `maxSwallowSize` for [properties]: what they need, or [configured] (`server.tomcat.max-swallow-size`)
+         * when that is larger. A negative [configured] means unlimited and is kept as `-1`.
+         */
+        internal fun maxSwallowSize(
+            properties: ProvisioningProperties,
+            configured: DataSize,
+        ): Int {
+            if (configured.isNegative) return -1
+            val needed = maxOf(TOMCAT_DEFAULT_SWALLOW_BYTES, 2 * (properties.maxContentSize.toBytes() + REQUEST_OVERHEAD_BYTES))
+            return maxOf(needed, configured.toBytes()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
     }
 }

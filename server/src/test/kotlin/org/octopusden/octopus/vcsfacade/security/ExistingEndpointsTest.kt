@@ -19,6 +19,7 @@ import org.octopusden.octopus.vcsfacade.service.ProvisioningTargetResolver
 import org.octopusden.octopus.vcsfacade.service.RequestProcessor
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.context.annotation.Bean
@@ -58,7 +59,7 @@ abstract class ExistingEndpointsTest {
         WebSecurityConfig::class,
         AnonymousSecurityConfig::class,
     )
-    @EnableConfigurationProperties(ProvisioningProperties::class)
+    @EnableConfigurationProperties(ProvisioningProperties::class, ServerProperties::class)
     class WebTestConfig {
         @Bean
         fun jobProperties() = JobConfig.JobProperties(fastWorkTimoutSecs = 30, retryIntervalSecs = 1, executor = null)

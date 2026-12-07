@@ -5,12 +5,15 @@ import org.apache.coyote.http11.AbstractHttp11Protocol
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
 import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.support.StandardServletMultipartResolver
 
 class ProvisioningConfigTest {
+    private val tomcatDefault = DataSize.ofMegabytes(2)
+
     @Test
     fun `the multipart limits follow max-content-size`() {
         val limits = ProvisioningConfig().multipartConfigElement(ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10)))
@@ -37,21 +40,58 @@ class ProvisioningConfigTest {
         val tenMegabytes = DataSize.ofMegabytes(10).toBytes()
         assertEquals(
             (2 * (tenMegabytes + 64 * 1024)).toInt(),
-            ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10))),
+            ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10)), tomcatDefault),
         )
-        assertEquals(2 * 1024 * 1024, ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofKilobytes(1))))
-        assertEquals(Int.MAX_VALUE, ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofGigabytes(4))))
+        assertEquals(
+            2 * 1024 * 1024,
+            ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofKilobytes(1)), tomcatDefault),
+        )
+        assertEquals(
+            Int.MAX_VALUE,
+            ProvisioningConfig.maxSwallowSize(ProvisioningProperties(maxContentSize = DataSize.ofGigabytes(4)), tomcatDefault),
+        )
+    }
+
+    @Test
+    fun `a larger configured swallow size is kept, a smaller one is raised`() {
+        val properties = ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10))
+        assertEquals(
+            DataSize.ofMegabytes(100).toBytes().toInt(),
+            ProvisioningConfig.maxSwallowSize(properties, DataSize.ofMegabytes(100)),
+        )
+        assertEquals(
+            (2 * (DataSize.ofMegabytes(10).toBytes() + 64 * 1024)).toInt(),
+            ProvisioningConfig.maxSwallowSize(properties, DataSize.ofMegabytes(1)),
+        )
+        assertEquals(Int.MAX_VALUE, ProvisioningConfig.maxSwallowSize(properties, DataSize.ofGigabytes(8)))
+    }
+
+    @Test
+    fun `an unlimited configured swallow size stays unlimited`() {
+        val properties = ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10))
+        assertEquals(-1, ProvisioningConfig.maxSwallowSize(properties, DataSize.ofBytes(-1)))
+        assertEquals(-1, ProvisioningConfig.maxSwallowSize(properties, DataSize.ofMegabytes(-5)))
+    }
+
+    private fun connectorWith(configured: DataSize): AbstractHttp11Protocol<*> {
+        val connector = Connector("org.apache.coyote.http11.Http11NioProtocol")
+        val factory = TomcatServletWebServerFactory()
+        val server = ServerProperties().apply { tomcat.maxSwallowSize = configured }
+        ProvisioningConfig()
+            .swallowLimit(ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10)), server)
+            .customize(factory)
+        factory.tomcatConnectorCustomizers.forEach { it.customize(connector) }
+        return connector.protocolHandler as AbstractHttp11Protocol<*>
     }
 
     @Test
     fun `the swallow limit is set on the connector`() {
-        val connector = Connector("org.apache.coyote.http11.Http11NioProtocol")
-        val factory = TomcatServletWebServerFactory()
-        ProvisioningConfig().swallowLimit(ProvisioningProperties(maxContentSize = DataSize.ofMegabytes(10))).customize(factory)
-        factory.tomcatConnectorCustomizers.forEach { it.customize(connector) }
-        assertEquals(
-            2 * (DataSize.ofMegabytes(10).toBytes() + 64 * 1024),
-            (connector.protocolHandler as AbstractHttp11Protocol<*>).maxSwallowSize.toLong(),
-        )
+        assertEquals(2 * (DataSize.ofMegabytes(10).toBytes() + 64 * 1024), connectorWith(tomcatDefault).maxSwallowSize.toLong())
+    }
+
+    @Test
+    fun `the operator's larger swallow size reaches the connector`() {
+        assertEquals(DataSize.ofMegabytes(100).toBytes(), connectorWith(DataSize.ofMegabytes(100)).maxSwallowSize.toLong())
+        assertEquals(-1, connectorWith(DataSize.ofBytes(-1)).maxSwallowSize)
     }
 }
