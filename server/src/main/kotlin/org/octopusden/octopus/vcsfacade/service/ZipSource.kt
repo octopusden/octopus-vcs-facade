@@ -52,7 +52,14 @@ internal fun ZipSource.openZip(): ZipFile {
     return try {
         ZipFile.builder().setSeekableByteChannel(channel).get()
     } catch (expected: IOException) {
-        channel.close()
-        throw InvalidContentException("The content is not a zip file that can be opened")
+        notOpenable(channel)
+    } catch (expected: IllegalArgumentException) {
+        // Commons Compress passes a ZIP64 directory offset it cannot seek to (such as -1) on to the channel as it is.
+        notOpenable(channel)
     }
+}
+
+private fun notOpenable(channel: SeekableByteChannel): Nothing {
+    channel.close()
+    throw InvalidContentException("The content is not a zip file that can be opened")
 }

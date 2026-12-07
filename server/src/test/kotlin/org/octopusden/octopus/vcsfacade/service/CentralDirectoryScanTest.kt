@@ -9,11 +9,14 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.Path
 
 class CentralDirectoryScanTest {
     private fun scan(
@@ -155,6 +158,28 @@ class CentralDirectoryScanTest {
         val brokenOffset = entries(3)
         buffer(brokenOffset).putInt(endRecord(brokenOffset) + 16, 5)
         assertThrows(InvalidContentException::class.java) { scan(brokenOffset, maxEntries = 1) }
+    }
+
+    @Test
+    fun `a ZIP64 directory offset of -1 is refused as invalid content, not as a library failure`(
+        @TempDir dir: Path,
+    ) {
+        val bytes = entries(3, zip64 = true)
+        val record = (bytes.size - 56 downTo 0).first { buffer(bytes).getInt(it) == 0x06064b50 }
+        buffer(bytes).putLong(record + 48, -1L)
+        // the scan only counts headers; it must not trip over the offset itself
+        scan(bytes, maxEntries = 5)
+        // On a file the library seeks to the offset and fails with an IllegalArgumentException, not an IOException.
+        val file = Files.write(dir.resolve("zip64.zip"), bytes)
+        assertThrows(IllegalArgumentException::class.java) {
+            ZipFile
+                .builder()
+                .setPath(file)
+                .get()
+                .close()
+        }
+        val exception = assertThrows(InvalidContentException::class.java) { ContentValidator(1024 * 1024).validate(file) }
+        assertEquals("The content is not a zip file that can be opened", exception.message)
     }
 
     @Test

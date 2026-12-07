@@ -62,6 +62,9 @@ class ContentValidator internal constructor(
                 check(zip, entry, state)
             } catch (expected: IOException) {
                 throw InvalidContentException("Entry '${entry.name.escaped()}' cannot be read")
+            } catch (expected: IllegalArgumentException) {
+                // A header offset the channel cannot seek to, as for a negative ZIP64 offset.
+                throw InvalidContentException("Entry '${entry.name.escaped()}' cannot be read")
             }
         }
         SymlinkChains(state.paths, maxSymlinkSteps).firstViolation()?.let {
