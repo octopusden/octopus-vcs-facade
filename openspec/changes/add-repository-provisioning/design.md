@@ -170,7 +170,7 @@ executable bits survive. Symlinks inside the root are kept as symlinks (`120000`
 
 ### D7. Security, credentials and allow-list
 
-- **`octopus-security-common`** (octopus-cloud-commons 2.0.20, built on the same Spring Boot
+- **`octopus-security-common`** (octopus-cloud-commons 2.0.21, built on the same Spring Boot
   3.2.2), wired as the components registry does:
   - `WebSecurityConfig` extends `CloudCommonWebSecurityConfig` and overrides its `open`
     `securityFilterChain`. The library's own chain makes `anyRequest().authenticated()`, which

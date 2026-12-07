@@ -56,7 +56,7 @@
 - octopus-external-systems-client **2.1.0** (released): the Bitbucket and Gitea clients can set a
   repository's description, visibility and default branch in the create call. This change moves
   `external-systems-client.version` from 2.0.106 to 2.1.0.
-- octopus-cloud-commons **2.0.20** (`octopus-security-common`), new to vcs-facade.
+- octopus-cloud-commons **2.0.21** (`octopus-security-common`), new to vcs-facade.
 - The contract is consumed by `octopus-component-provisioning-service`; no other caller changes.
 - ADR-025 is still Proposed. If its decision 1 changes before it is accepted, this change follows.
 

@@ -35,7 +35,7 @@ The change is archived after the third pull request is merged.
 
 ## 3. Off by default and security
 
-- [x] 3.0 Add `octopus-security-common` 2.0.20 with `spring-boot-starter-security`,
+- [x] 3.0 Add `octopus-security-common` 2.0.21 with `spring-boot-starter-security`,
       `spring-security-oauth2-resource-server` and `spring-security-oauth2-jose`, in the same
       commit as the security chains, so Spring Boot's default security never applies.
 - [x] 3.1 Failing tests with default settings: the two read endpoints answer `404`; existing
