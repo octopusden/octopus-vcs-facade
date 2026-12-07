@@ -1,6 +1,7 @@
 package org.octopusden.octopus.vcsfacade.service
 
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentException
+import java.util.Locale
 
 /**
  * One path segment of an uploaded zip: a file, a symlink (with its target), or a directory that an entry named
@@ -21,12 +22,24 @@ internal class PathNode(
 
     val isLeaf get() = kind == Kind.FILE || kind == Kind.SYMLINK
 
+    /** The first child of each case-folded name, kept as children are added so a folded lookup is one map access. */
+    private var foldedChildren: HashMap<String, PathNode>? = null
+
     fun child(name: String) = children?.get(name)
+
+    /**
+     * The child named [name] exactly, else the first child whose name differs only in case. Only symlink resolution
+     * uses this: a checkout on a case-insensitive file system (Windows, macOS) reads `D` as `d`.
+     */
+    fun childIgnoringCase(name: String) = child(name) ?: foldedChildren?.get(name.lowercase(Locale.ROOT))
 
     fun add(
         name: String,
         kind: Kind,
-    ) = PathNode(kind, this).also { (children ?: HashMap<String, PathNode>().also { map -> children = map })[name] = it }
+    ) = PathNode(kind, this).also { node ->
+        (children ?: HashMap<String, PathNode>().also { children = it })[name] = node
+        (foldedChildren ?: HashMap<String, PathNode>().also { foldedChildren = it }).putIfAbsent(name.lowercase(Locale.ROOT), node)
+    }
 }
 
 /**
@@ -112,6 +125,10 @@ internal class ArchivePaths {
  * of the archive, so a chain like `a -> .` and `b -> a/..` cannot climb out of the root. A target that does not exist
  * in the archive is allowed as long as it stays inside the root.
  *
+ * Names are looked up exactly first, then ignoring case, since a checkout on a case-insensitive file system
+ * (Windows, macOS) reads `D` as `d`: with `d -> .`, a link `x -> D/..` would otherwise look inside the root and
+ * climb out of it there. A name that matches nothing either way stays outside the archive, as before.
+ *
  * The work is bounded: a chain is at most [MAX_HOPS] links long, counting the link being checked, and all links of
  * one zip together take at most [maxSteps] steps (one per path segment processed).
  */
@@ -191,7 +208,7 @@ internal class SymlinkChains(
                 missing++
                 return null
             }
-            val child = current.child(segment)
+            val child = current.childIgnoringCase(segment)
             when {
                 child == null -> missing = 1
                 child.kind == PathNode.Kind.SYMLINK -> {

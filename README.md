@@ -95,7 +95,7 @@ The content rules: `content` is a file part (a plain form field is rejected) and
 path segment at any depth (including what Git treats as `.git` on NTFS and HFS+, such as `.git.`, `git~1` or
 `.git::$INDEX_ALLOCATION`, and a symlink named like `.gitmodules`, `.gitattributes`, `.gitignore` or `.mailmap`), entry names and symlink targets are UTF-8 without NUL (a zip with names in a legacy code page
 such as CP437 or CP866 is rejected, since the code page can't be told from the bytes), no path is absolute or escapes the root, no symlink points outside the root (also through
-other symlinks of the zip), no path is used twice (or below a file), a directory entry carries no data, and the zip inflates to
+other symlinks of the zip, which are followed with names matched ignoring case as a Windows or macOS checkout reads them), no path is used twice (or below a file), a directory entry carries no data, and the zip inflates to
 at most 10 times `max-content-size` in at most 100,000 entries; otherwise `400 INVALID_CONTENT` naming the first
 offending entry (symlink chains are checked after every entry is read). Executable bits and symlinks inside the root are kept. A larger upload answers `413 INVALID_CONTENT`.
 

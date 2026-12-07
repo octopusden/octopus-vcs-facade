@@ -158,6 +158,34 @@ class ContentValidatorTest {
         assertEquals(listOf("x", "lib", "sub", "real/file", "dangling"), zip.entries.map { it.path })
     }
 
+    @Test
+    fun `a symlink that climbs out only where the file system ignores case is rejected`() {
+        // On a case-insensitive checkout D is d, which is '.', so D/.. is above the root.
+        val first = rejected(TestZips.zip { symlink("d", ".").symlink("x", "D/..") })
+        assertTrue(first.message!!.contains("'x'"), first.message)
+        rejected(TestZips.zip { symlink("x", "D/..").symlink("d", ".") })
+        // the folded name is also found through a directory
+        rejected(TestZips.zip { directory("a/").symlink("a/d", ".").symlink("a/x", "D/../../..") })
+    }
+
+    @Test
+    fun `a case-folded symlink that stays inside is accepted`() {
+        validator.validate(TestZips.zip { directory("sub/").symlink("d", "sub").symlink("x", "D/..") })
+    }
+
+    @Test
+    fun `an exact name is preferred to a case-folded one`() {
+        // D is the directory sub, not the link d to '.', so x stays inside; the order of the entries does not matter
+        validator.validate(TestZips.zip { directory("sub/").symlink("d", ".").symlink("D", "sub").symlink("x", "D/..") })
+        validator.validate(TestZips.zip { directory("sub/").symlink("D", "sub").symlink("d", ".").symlink("x", "D/..") })
+        rejected(TestZips.zip { directory("sub/").symlink("D", "sub").symlink("d", ".").symlink("x", "d/..") })
+    }
+
+    @Test
+    fun `a dangling target with no case-folded match is still allowed, and both names stay legal paths`() {
+        validator.validate(TestZips.zip { symlink("p", "X/y").file("a").file("A") })
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["..\u0000/inside", "a\u0000b", "\u0000"])
     fun `a symlink target with a NUL is rejected, since checkout would cut it there`(target: String) {
