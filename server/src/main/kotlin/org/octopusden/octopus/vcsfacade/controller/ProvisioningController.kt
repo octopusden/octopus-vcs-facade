@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.media.SchemaProperty
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
@@ -123,6 +124,29 @@ class ProvisioningController(
             "Nothing is created yet: once the permission, allow-list, request and content checks pass, the call answers 501.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
         parameters = [Parameter(name = "sshUrl", `in` = ParameterIn.QUERY, description = SSH_URL_DESCRIPTION, required = true)],
+        // Spelled out because the parts are bound with `required = false` (see below), which would list them as optional
+        // query parameters; here they are the multipart body they are, with what the server really requires.
+        requestBody = io.swagger.v3.oas.annotations.parameters.RequestBody(
+            required = true,
+            content = [
+                Content(
+                    mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                    schema = Schema(type = "object", requiredProperties = ["marker", "branch"]),
+                    schemaProperties = [
+                        SchemaProperty(name = "marker", schema = Schema(type = "string", description = MARKER_DESCRIPTION)),
+                        SchemaProperty(name = "branch", schema = Schema(type = "string", description = BRANCH_DESCRIPTION)),
+                        SchemaProperty(
+                            name = "commitMessage",
+                            schema = Schema(type = "string", description = "The message of the root commit"),
+                        ),
+                        SchemaProperty(
+                            name = "content",
+                            schema = Schema(type = "string", format = "binary", description = CONTENT_DESCRIPTION),
+                        ),
+                    ],
+                ),
+            ],
+        ),
     )
     @ApiResponses(
         ApiResponse(
@@ -148,26 +172,13 @@ class ProvisioningController(
         // Resolved from the query string by `ProvisioningWebConfig.CreateTargetInterceptor`, before the upload is parsed.
         @RequestAttribute(ProvisioningWebConfig.TARGET_ATTRIBUTE) target: ProvisioningTarget,
         // Optional here so an upload over the limit, whose parts are then unreadable, answers 413 and not 400.
-        @Parameter(
-            description =
-                "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): non-blank, " +
-                    "one line of printable characters, no leading or trailing whitespace, at most 255 characters. " +
-                    "Stored as the repository description and as a trailer of the root commit",
-        )
+        @Parameter(hidden = true)
         @RequestParam("marker", required = false) marker: String?,
-        @Parameter(
-            description = "Required, validated by the server (400 INVALID_REQUEST when missing): the default branch of the repository",
-        )
+        @Parameter(hidden = true)
         @RequestParam("branch", required = false) branch: String?,
-        @Parameter(description = "The message of the root commit")
+        @Parameter(hidden = true)
         @RequestParam("commitMessage", required = false) commitMessage: String?,
-        @Parameter(
-            description = "A zip with the initial files, sent as a file part. 400 INVALID_CONTENT unless it opens as a zip, has no " +
-                "`.git` path segment (also as Git reads it on NTFS and HFS+), no absolute or escaping path, " +
-                "no symlink pointing outside (also through other symlinks), " +
-                "no duplicate path, no directory entry with data, " +
-                "and inflates to at most 10 times the size limit in at most 100,000 entries",
-        )
+        @Parameter(hidden = true)
         @RequestPart("content", required = false) content: MultipartFile?,
         request: HttpServletRequest,
     ): Nothing {
@@ -185,6 +196,18 @@ class ProvisioningController(
     companion object {
         const val BEARER_AUTH = "bearerAuth"
         private const val SSH_URL_DESCRIPTION = "SSH URL of the repository, as configured for a VCS service"
+        private const val MARKER_DESCRIPTION =
+            "Required, validated by the server (400 INVALID_REQUEST when missing or invalid): non-blank, " +
+                "one line of printable characters, no leading or trailing whitespace, at most 255 characters. " +
+                "Stored as the repository description and as a trailer of the root commit"
+        private const val BRANCH_DESCRIPTION =
+            "Required, validated by the server (400 INVALID_REQUEST when missing): the default branch of the repository"
+        private const val CONTENT_DESCRIPTION =
+            "A zip with the initial files, sent as a file part. 400 INVALID_CONTENT unless it opens as a zip, has no " +
+                "`.git` path segment (also as Git reads it on NTFS and HFS+), no absolute or escaping path, " +
+                "no symlink pointing outside (also through other symlinks), " +
+                "no duplicate path, no directory entry with data, " +
+                "and inflates to at most 10 times the size limit in at most 100,000 entries"
 
         private val log = LoggerFactory.getLogger(ProvisioningController::class.java)
     }
