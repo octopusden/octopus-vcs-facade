@@ -8,7 +8,9 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.CreateTag
 import org.octopusden.octopus.vcsfacade.client.common.dto.Repository
 import org.octopusden.octopus.vcsfacade.client.common.dto.Tag
 import org.octopusden.octopus.vcsfacade.config.JobConfig
+import org.octopusden.octopus.vcsfacade.config.ProvisioningConfig
 import org.octopusden.octopus.vcsfacade.config.ProvisioningProperties
+import org.octopusden.octopus.vcsfacade.config.ProvisioningWebConfig
 import org.octopusden.octopus.vcsfacade.controller.ExceptionInfoHandler
 import org.octopusden.octopus.vcsfacade.controller.ProvisioningController
 import org.octopusden.octopus.vcsfacade.controller.ProvisioningExceptionHandler
@@ -17,6 +19,7 @@ import org.octopusden.octopus.vcsfacade.service.ProvisioningTargetResolver
 import org.octopusden.octopus.vcsfacade.service.RequestProcessor
 import org.octopusden.octopus.vcsfacade.service.VcsManager
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.context.annotation.Bean
@@ -28,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -45,6 +49,8 @@ abstract class ExistingEndpointsTest {
     @Configuration
     @Import(
         ProvisioningController::class,
+        ProvisioningWebConfig::class,
+        ProvisioningConfig::class,
         RepositoryController::class,
         ExceptionInfoHandler::class,
         ProvisioningExceptionHandler::class,
@@ -53,7 +59,7 @@ abstract class ExistingEndpointsTest {
         WebSecurityConfig::class,
         AnonymousSecurityConfig::class,
     )
-    @EnableConfigurationProperties(ProvisioningProperties::class)
+    @EnableConfigurationProperties(ProvisioningProperties::class, ServerProperties::class)
     class WebTestConfig {
         @Bean
         fun jobProperties() = JobConfig.JobProperties(fastWorkTimoutSecs = 30, retryIntervalSecs = 1, executor = null)
@@ -121,11 +127,11 @@ abstract class ExistingEndpointsTest {
             .andExpect(jsonPath("$.errorCode").value("OTHER"))
     }
 
-    // The path exists for the repository read, so a POST there is a wrong method rather than an unknown path.
+    // The path exists for the repository read, so a PUT there is a wrong method rather than an unknown path.
     @Test
     fun `an unsupported method answers 405`() {
         mvc
-            .perform(post("/rest/api/2/repository").param("sshUrl", repository.sshUrl).accept(MediaType.APPLICATION_JSON))
+            .perform(put("/rest/api/2/repository").param("sshUrl", repository.sshUrl).accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isMethodNotAllowed)
     }
 }
