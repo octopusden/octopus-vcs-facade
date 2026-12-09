@@ -5,7 +5,7 @@
     "description": "Test PR 2 description",
     "author": {
       "name": "test-admin",
-      "avatar": "http://@test.vcs-host@/avatars/e64c7d89f26bd1972efa854d13d7dd61"
+      "avatar": "http://@test.vcs-host@/avatars/d0557e4b4e83732824a59f34458ed3b93e59497f2fa6617ba649a0cfe3dc3f12"
     },
     "source": "ISSUE-6-and-ISSUE-7",
     "target": "master",
@@ -27,7 +27,7 @@
     "description": "Test PR description",
     "author": {
       "name": "test-admin",
-      "avatar": "http://@test.vcs-host@/avatars/e64c7d89f26bd1972efa854d13d7dd61"
+      "avatar": "http://@test.vcs-host@/avatars/d0557e4b4e83732824a59f34458ed3b93e59497f2fa6617ba649a0cfe3dc3f12"
     },
     "source": "feature/ISSUE-4",
     "target": "master",

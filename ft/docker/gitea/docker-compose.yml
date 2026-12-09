@@ -52,7 +52,7 @@ services:
       # The clone URLs Gitea reports; vcs-facade pushes to them and reaches Gitea as gitea:3000.
       - "GITEA__server__ROOT_URL=http://gitea:3000/"
       - "GITEA__security__INSTALL_LOCK=true"
-      - "GITEA__webhook__ALLOWED_HOST_LIST=*"
+      - "GITEA__security__ALLOWED_HOST_LIST=private"
     restart: always
     volumes:
       - ./add_admin.sh:/script/add_admin.sh
