@@ -24,6 +24,17 @@ class ProvisioningCreateClientTest {
         },
     )
 
+    // A short create timeout, so a delayed answer exceeds it.
+    private val slowClient = ClassicVcsFacadeClient(
+        object : VcsFacadeClientParametersProvider {
+            override fun getApiUrl() = server.url
+
+            override fun getTimeRetryInMillis() = 60_000
+
+            override fun getCreateTimeoutInMillis() = 300
+        },
+    )
+
     @AfterEach
     fun tearDown() = server.close()
 
@@ -65,6 +76,23 @@ class ProvisioningCreateClientTest {
         assertEquals("main", textPart(body, "branch"))
         assertFalse(body.contains("""name="commitMessage""""), body)
         assertFalse(body.contains("""name="content""""), body)
+    }
+
+    @Test
+    fun `a create that times out is sent once and fails`() {
+        server.delayMillis = 1_500
+        assertThrows(Exception::class.java) { slowClient.createRepository(SSH_URL, "m", "main", null, byteArrayOf(1)) }
+        assertEquals(1, server.requests.size)
+        // Long after the retryer would have sent it again
+        Thread.sleep(1_000)
+        assertEquals(1, server.requests.size)
+    }
+
+    @Test
+    fun `a create answers within the configured create timeout`() {
+        server.delayMillis = 100
+        server.responseBody = """{"created":false,"state":{"status":"PRESENT","marker":"m","defaultBranch":"main","hasCommits":false}}"""
+        assertFalse(slowClient.createRepository(SSH_URL, "m", "main").created)
     }
 
     @Test

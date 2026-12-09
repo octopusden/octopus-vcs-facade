@@ -40,7 +40,7 @@ class ContentValidator internal constructor(
      * throws, the file is left to the caller.
      *
      * @throws ContentTooLargeException when [file] is over the size limit
-     * @throws InvalidContentException naming the first offending entry
+     * @throws InvalidContentException naming the first offending entry, or when the zip holds no files
      */
     fun validate(file: Path): ValidatedZip = validate(ZipSource.OfFile(file))
 
@@ -74,6 +74,7 @@ class ContentValidator internal constructor(
         SymlinkChains(state.paths, maxSymlinkSteps).firstViolation()?.let {
             throw reject(it.entry, "is a symlink whose target '${it.target.escaped()}' ${it.problem}")
         }
+        if (state.entries.isEmpty()) throw InvalidContentException("The zip holds no files")
         return ValidatedZip(source, state.entries, state.namesInZip)
     }
 

@@ -22,6 +22,14 @@ class VcsFacadeFunctionalTestGitea :
         TestService.Gitea(vcsFacadeHost, vcsExternalHost),
         GiteaTestClient("http://$vcsHost", GITEA_USER, GITEA_PASSWORD, vcsExternalHost),
     ) {
+    override val vcsUser = GITEA_USER
+    override val vcsPassword = GITEA_PASSWORD
+
+    override fun vcsCloneUrl(
+        group: String,
+        repository: String,
+    ) = "http://$vcsHost/$group/$repository.git"
+
     @BeforeAll
     fun beforeAllVcsFacadeFunctionalTestGitea() {
         (testService as TestService.Gitea).scan(GROUP, REPOSITORY_2)

@@ -38,6 +38,9 @@ objects:
         env:
           - name: GITEA__server__OFFLINE_MODE
             value: "false"
+          # The clone URLs Gitea reports; vcs-facade pushes to them.
+          - name: GITEA__server__ROOT_URL
+            value: "${GITEA_ROOT_URL}"
           - name: GITEA__security__INSTALL_LOCK
             value: "true"
           - name: GITEA__webhook__ALLOWED_HOST_LIST
@@ -107,3 +110,6 @@ parameters:
 - description: Tag of gitea/gitea image
   name: GITEA_IMAGE_TAG
   required: true
+- description: Public root URL of gitea, as vcs-facade reaches it (with a trailing slash); the functional tests set it, other users keep the former localhost value
+  name: GITEA_ROOT_URL
+  value: http://localhost:3000/

@@ -31,6 +31,8 @@ import java.util.Date
 @WebMvcTest(
     properties = [
         "vcs-facade.provisioning.enabled=true",
+        "vcs-facade.provisioning.commit-author.name=Provisioner",
+        "vcs-facade.provisioning.commit-author.email=provisioner@example.org",
         "auth-server.url=https://auth.example.com/",
         "auth-server.realm=my-realm",
         "octopus-security.roles.ROLE_PROVISIONER=CREATE_REPOSITORIES",

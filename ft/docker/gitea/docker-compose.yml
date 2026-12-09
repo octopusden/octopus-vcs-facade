@@ -49,6 +49,8 @@ services:
     container_name: vcs-facade-ft-gitea
     environment:
       - "GITEA__server__OFFLINE_MODE=false"
+      # The clone URLs Gitea reports; vcs-facade pushes to them and reaches Gitea as gitea:3000.
+      - "GITEA__server__ROOT_URL=http://gitea:3000/"
       - "GITEA__security__INSTALL_LOCK=true"
       - "GITEA__webhook__ALLOWED_HOST_LIST=*"
     restart: always

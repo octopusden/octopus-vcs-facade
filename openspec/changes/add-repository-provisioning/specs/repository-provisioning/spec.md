@@ -101,6 +101,14 @@ without leading or trailing whitespace and at most
 255 characters, and `branch` SHALL be
 given. Otherwise the answer is `400 INVALID_REQUEST` and nothing is created.
 
+When the create call fails and the repository is still missing, the answer SHALL be `400 INVALID_REQUEST` if the
+project or organisation does not exist, and `500` otherwise; never `404`.
+
+#### Scenario: Missing project or organisation
+
+- **WHEN** the project or organisation of the SSH URL does not exist and the repository is missing
+- **THEN** the answer is `400 INVALID_REQUEST` and nothing is created
+
 #### Scenario: Create with content
 
 - **WHEN** the repository is missing and the request carries marker `m1`, branch `main` and a zip
@@ -134,6 +142,8 @@ given. Otherwise the answer is `400 INVALID_REQUEST` and nothing is created.
 When the repository exists, create SHALL decide from what it finds and SHALL NOT write unless the
 repository's description equals the request's marker:
 
+- description equals the marker, no commits, and a reported default branch other than `branch`:
+  answer `409 REPOSITORY_CONFLICT`;
 - description equals the marker, no commits, content sent: push, answer `201`;
 - description equals the marker and nothing is missing: answer `200`;
 - description equals the marker, commits present, root commit trailer differs, content sent:
@@ -163,6 +173,12 @@ branch, or delete a repository.
 #### Scenario: Our repository with someone else's content
 
 - **WHEN** the description is `m1` but the root commit has no `Provisioning-Marker: m1` trailer
+- **THEN** the answer is `409 REPOSITORY_CONFLICT` and nothing is written
+
+#### Scenario: Empty repository on another default branch
+
+- **WHEN** the description is `m1`, the repository holds no commits and its reported default
+  branch is `main`, and a create with marker `m1` and branch `develop` is sent
 - **THEN** the answer is `409 REPOSITORY_CONFLICT` and nothing is written
 
 #### Scenario: Concurrent creates

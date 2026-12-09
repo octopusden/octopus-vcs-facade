@@ -58,6 +58,43 @@ abstract class VcsService(
         repository: String,
     ): RepositoryState
 
+    /**
+     * Creates the repository with its description and default branch in the one provider call; visibility stays at
+     * the provider's default.
+     */
+    abstract fun createRepository(
+        group: String,
+        repository: String,
+        description: String,
+        defaultBranch: String,
+    )
+
+    /**
+     * The repository's HTTP clone URL as the provider reports it, `null` when it reports none.
+     */
+    protected abstract fun getCloneUrl(
+        group: String,
+        repository: String,
+    ): String?
+
+    fun pushTarget(
+        group: String,
+        repository: String,
+    ): PushTarget {
+        val credential = checkNotNull(provisioning) { "VCS service '$id' has no provisioning credential" }
+        val cloneUrl = checkNotNull(getCloneUrl(group, repository)) { "VCS service '$id' reports no HTTP clone URL" }
+        // The credential goes to wherever the clone URL points: it must be the service itself.
+        check(hasSameOrigin(cloneUrl, httpUrl)) { "The clone URL the VCS reports does not match its configured URL" }
+        val token = credential.token
+        val auth = when {
+            token != null && type == VcsServiceType.BITBUCKET -> PushAuth.Bearer(token)
+            // Gitea takes a token as the basic-auth password
+            token != null -> PushAuth.Basic(TOKEN_USER, token)
+            else -> PushAuth.Basic(checkNotNull(credential.username), checkNotNull(credential.password))
+        }
+        return PushTarget(cloneUrl, auth)
+    }
+
     abstract fun findRepository(
         group: String,
         repository: String,
@@ -166,6 +203,11 @@ abstract class VcsService(
     abstract fun findPullRequests(issueKey: String): Sequence<PullRequest>
 
     companion object {
+        /**
+         * The user name sent with a token that goes in the password slot; the provider ignores it.
+         */
+        const val TOKEN_USER = "x-access-token"
+
         /**
          * The API base URL as the services use it.
          */
