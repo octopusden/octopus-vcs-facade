@@ -24,6 +24,16 @@ class ProvisioningCreateClientTest {
         },
     )
 
+    private val credentialsClient = ClassicVcsFacadeClient(
+        object : VcsFacadeClientParametersProvider {
+            override fun getApiUrl() = server.url
+
+            override fun getTimeRetryInMillis() = 10
+
+            override fun getBasicCredentials() = "user:pass"
+        },
+    )
+
     // A short create timeout, so a delayed answer exceeds it.
     private val slowClient = ClassicVcsFacadeClient(
         object : VcsFacadeClientParametersProvider {
@@ -76,6 +86,14 @@ class ProvisioningCreateClientTest {
         assertEquals("main", textPart(body, "branch"))
         assertFalse(body.contains("""name="commitMessage""""), body)
         assertFalse(body.contains("""name="content""""), body)
+    }
+
+    @Test
+    fun `create sends basic credentials when the provider has no token`() {
+        server.responseBody = """{"created":false,"state":{"status":"PRESENT","marker":"m","defaultBranch":"main","hasCommits":false}}"""
+        credentialsClient.createRepository(SSH_URL, "m", "main")
+        assertEquals("/rest/api/2/repository", lastRequest().path)
+        assertEquals("Basic dXNlcjpwYXNz", lastRequest().headers["authorization"])
     }
 
     @Test

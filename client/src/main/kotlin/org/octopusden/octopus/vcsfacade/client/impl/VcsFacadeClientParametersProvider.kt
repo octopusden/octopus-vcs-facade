@@ -12,6 +12,12 @@ interface VcsFacadeClientParametersProvider {
     fun getBearerToken(): String? = null
 
     /**
+     * The HTTP Basic credentials as `user:password`, read again for each request like the token; `null` sends none.
+     * Used only when [getBearerToken] gives no token.
+     */
+    fun getBasicCredentials(): String? = null
+
+    /**
      * The read timeout of the repository create, in milliseconds: it covers a push of the largest content, which the
      * server finishes before it answers. The create is never retried.
      */

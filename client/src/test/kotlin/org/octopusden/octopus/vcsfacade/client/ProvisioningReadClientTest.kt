@@ -25,6 +25,7 @@ import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersPro
 class ProvisioningReadClientTest {
     private val server = RecordingServer()
     private var token: String? = null
+    private var credentials: String? = null
 
     private val client = ClassicVcsFacadeClient(
         object : VcsFacadeClientParametersProvider {
@@ -33,6 +34,8 @@ class ProvisioningReadClientTest {
             override fun getTimeRetryInMillis() = 10
 
             override fun getBearerToken() = token
+
+            override fun getBasicCredentials() = credentials
         },
     )
 
@@ -75,6 +78,26 @@ class ProvisioningReadClientTest {
         token = "second"
         client.getGroupExistence(SSH_URL)
         assertEquals("Bearer second", lastRequest().headers["authorization"])
+    }
+
+    @Test
+    fun `basic credentials are sent without a token and re-read on every request`() {
+        server.responseBody = """{"exists":false}"""
+        credentials = "user:pass"
+        client.getGroupExistence(SSH_URL)
+        assertEquals("Basic dXNlcjpwYXNz", lastRequest().headers["authorization"])
+        credentials = "other:secret"
+        client.getGroupExistence(SSH_URL)
+        assertEquals("Basic b3RoZXI6c2VjcmV0", lastRequest().headers["authorization"])
+    }
+
+    @Test
+    fun `the token wins over basic credentials`() {
+        server.responseBody = """{"exists":false}"""
+        token = "first"
+        credentials = "user:pass"
+        client.getGroupExistence(SSH_URL)
+        assertEquals("Bearer first", lastRequest().headers["authorization"])
     }
 
     @Test
