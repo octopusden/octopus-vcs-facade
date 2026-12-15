@@ -11,7 +11,7 @@ import feign.form.FormEncoder
 import feign.httpclient.ApacheHttpClient
 import feign.jackson.JacksonDecoder
 import feign.jackson.JacksonEncoder
-import org.octopusden.octopus.vcsfacade.client.BearerTokenInterceptor
+import org.octopusden.octopus.vcsfacade.client.AuthorizationInterceptor
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeErrorDecoder
 import org.octopusden.octopus.vcsfacade.client.VcsFacadeResponseInterceptor
@@ -29,6 +29,7 @@ class ClassicVcsFacadeClient(
     private val mapper: ObjectMapper,
 ) : VcsFacadeClient {
     private val bearerTokenSupplier = { apiParametersProvider.getBearerToken() }
+    private val credentialsSupplier = { apiParametersProvider.getBasicCredentials() }
     private val createTimeoutInMillis = apiParametersProvider.getCreateTimeoutInMillis()
     private var client = createClient(
         apiParametersProvider.getApiUrl(),
@@ -36,11 +37,13 @@ class ClassicVcsFacadeClient(
         VcsFacadeRetryer(apiParametersProvider.getTimeRetryInMillis()),
         READ_TIMEOUT_IN_MILLIS,
         bearerTokenSupplier,
+        credentialsSupplier,
     )
 
     // Only the create: it waits for the push of the content, so it has its own read timeout, and it is never
     // retried, because a retry would upload the content again while the first push may still run.
-    private var createClient = createCreateClient(apiParametersProvider.getApiUrl(), mapper, createTimeoutInMillis, bearerTokenSupplier)
+    private var createClient =
+        createCreateClient(apiParametersProvider.getApiUrl(), mapper, createTimeoutInMillis, bearerTokenSupplier, credentialsSupplier)
 
     constructor(apiParametersProvider: VcsFacadeClientParametersProvider) : this(
         apiParametersProvider,
@@ -143,8 +146,16 @@ class ClassicVcsFacadeClient(
         apiUrl: String,
         timeRetryInMillis: Int,
     ) {
-        client = createClient(apiUrl, mapper, VcsFacadeRetryer(timeRetryInMillis), READ_TIMEOUT_IN_MILLIS, bearerTokenSupplier)
-        createClient = createCreateClient(apiUrl, mapper, createTimeoutInMillis, bearerTokenSupplier)
+        client =
+            createClient(
+                apiUrl,
+                mapper,
+                VcsFacadeRetryer(timeRetryInMillis),
+                READ_TIMEOUT_IN_MILLIS,
+                bearerTokenSupplier,
+                credentialsSupplier,
+            )
+        createClient = createCreateClient(apiUrl, mapper, createTimeoutInMillis, bearerTokenSupplier, credentialsSupplier)
     }
 
     companion object {
@@ -162,7 +173,8 @@ class ClassicVcsFacadeClient(
             objectMapper: ObjectMapper,
             readTimeoutInMillis: Int,
             bearerTokenSupplier: () -> String?,
-        ) = createClient(apiUrl, objectMapper, Retryer.NEVER_RETRY, readTimeoutInMillis, bearerTokenSupplier)
+            credentialsSupplier: () -> String?,
+        ) = createClient(apiUrl, objectMapper, Retryer.NEVER_RETRY, readTimeoutInMillis, bearerTokenSupplier, credentialsSupplier)
 
         private fun options(readTimeoutInMillis: Int) =
             Request.Options(
@@ -179,6 +191,7 @@ class ClassicVcsFacadeClient(
             retryer: Retryer,
             readTimeoutInMillis: Int,
             bearerTokenSupplier: () -> String?,
+            credentialsSupplier: () -> String?,
         ): VcsFacadeClient =
             Feign
                 .builder()
@@ -187,7 +200,7 @@ class ClassicVcsFacadeClient(
                 .logger(AuthorizationRedactingLogger(LoggerFactory.getLogger(VcsFacadeClient::class.java)))
                 .logLevel(Logger.Level.FULL)
                 .encoder(ZipFilePartEncoder(FormEncoder(JacksonEncoder(objectMapper))))
-                .requestInterceptor(BearerTokenInterceptor(bearerTokenSupplier))
+                .requestInterceptor(AuthorizationInterceptor(bearerTokenSupplier, credentialsSupplier))
                 .responseInterceptor(VcsFacadeResponseInterceptor(objectMapper))
                 .retryer(retryer)
                 .decoder(JacksonDecoder(objectMapper))
