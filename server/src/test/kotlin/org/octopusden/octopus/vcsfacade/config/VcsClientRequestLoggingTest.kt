@@ -36,6 +36,9 @@ class VcsClientRequestLoggingTest {
     private val appender = ListAppender<ILoggingEvent>()
     private lateinit var server: HttpServer
 
+    @Volatile
+    private var receivedAuthorization: String? = null
+
     @BeforeEach
     fun setUp() {
         appender.context = context
@@ -47,9 +50,11 @@ class VcsClientRequestLoggingTest {
         }
         server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         server.createContext("/api/v1/repos/org/repo") { exchange ->
+            receivedAuthorization = exchange.requestHeaders.getFirst("Authorization")
             respond(exchange, GITEA_REPOSITORY)
         }
         server.createContext("/rest/api/1.0/projects/ORG/repos/repo") { exchange ->
+            receivedAuthorization = exchange.requestHeaders.getFirst("Authorization")
             respond(exchange, BITBUCKET_REPOSITORY)
         }
         server.start()
@@ -77,6 +82,7 @@ class VcsClientRequestLoggingTest {
 
         assertEquals("repo", client.getRepository("org", "repo").name)
 
+        assertEquals("Bearer $TOKEN", receivedAuthorization)
         assertNoCredentialsLogged(TOKEN)
     }
 
@@ -93,6 +99,7 @@ class VcsClientRequestLoggingTest {
         assertEquals("repo", client.getRepository("ORG", "repo").name)
 
         val basicValue = Base64.getEncoder().encodeToString("$USERNAME:$PASSWORD".toByteArray())
+        assertEquals("Basic $basicValue", receivedAuthorization)
         assertNoCredentialsLogged(PASSWORD, basicValue)
     }
 
@@ -102,6 +109,7 @@ class VcsClientRequestLoggingTest {
         messages.forEach { message ->
             secrets.forEach { assertFalse(message.contains(it), "credential logged: $message") }
             assertFalse(AUTHORIZATION_HEADER.containsMatchIn(message), "Authorization header logged: $message")
+            assertFalse(message.contains(RESPONSE_BODY_MARKER), "response body logged: $message")
         }
     }
 
@@ -121,11 +129,14 @@ class VcsClientRequestLoggingTest {
         const val TOKEN = "secret-token"
         const val USERNAME = "svc-user"
         const val PASSWORD = "secret-password"
+        const val RESPONSE_BODY_MARKER = "response-body-marker"
         val AUTHORIZATION_HEADER = Regex("authorization\\s*:", RegexOption.IGNORE_CASE)
 
-        const val GITEA_REPOSITORY = """{"id": 1, "name": "repo", "full_name": "org/repo", "avatar_url": ""}"""
+        const val GITEA_REPOSITORY = """
+            {"id": 1, "name": "repo", "full_name": "org/repo", "avatar_url": "https://git.example.org/$RESPONSE_BODY_MARKER.png"}
+        """
         const val BITBUCKET_REPOSITORY = """
-            {"id": 1, "name": "repo", "slug": "repo", "links": {"clone": []}, "project": {"id": 1, "key": "ORG"}}
+            {"id": 1, "name": "repo", "slug": "repo", "links": {"clone": [{"href": "https://git.example.org/$RESPONSE_BODY_MARKER.git", "name": "http"}]}, "project": {"id": 1, "key": "ORG"}}
         """
     }
 }
