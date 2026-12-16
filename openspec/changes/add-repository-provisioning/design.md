@@ -80,9 +80,13 @@ any write after the first commit; providers other than Bitbucket and Gitea.
 - **Bitbucket's empty repository.** An empty repository answers `404` for its commits, and so does one
   that vanished mid-read. So that `404` (or an empty first page) counts as "no commits" only when the
   branch list is empty too. When branches exist, the commits are read once more first, because a push
-  may have landed between the two reads. Still inconsistent, or a "not found" for the branches, is a
-  failed read and answers `5xx`: a default branch with no commits while other branches exist cannot be
-  read, and the follow-up to expose the default branch in the Bitbucket client would remove this case.
+  may have landed between the two reads. A "not found" for the branches is a failed read and answers
+  `5xx`. If the default branch still has no commits but branches exist, the state is `PRESENT` with
+  `marker` as the description (empty = null), `hasCommits` true, `rootCommitMarker` null and
+  `defaultBranch` null: the repository has commits, its root is unknown. A push to another branch of
+  an empty repository makes that case (Bitbucket's default then points to a branch that does not
+  exist). It is a documented limit; the follow-up to expose the default branch in the Bitbucket
+  client would remove it.
 - Any provider failure answers `5xx` with an error body. Only a provider "not found" for the
   repository becomes `MISSING`; a "not found" for the project or organisation does too.
 
@@ -105,6 +109,10 @@ Read the state first, then:
 - Bitbucket cannot report the default branch of an empty repository; it then counts as unknown
   and the create goes on.
 - Every `409` body carries the state that was found, so the caller can show it.
+- **Bitbucket, another `branch` on an empty repository.** The push lands, but Bitbucket's default
+  branch still points to a branch that does not exist (the client cannot change it). Later reads
+  answer the state of D3 (commits, root and default branch unknown). A later create with our marker
+  answers `409 REPOSITORY_CONFLICT` with content and `200` without; it never pushes a second root.
 - **Created, then the push fails**: the state is read as after a rejected push (see Races); only a
   repository still empty and marked after the reads answers `502 REPOSITORY_EMPTY`. It stays as it
   is; a repeat pushes.

@@ -87,6 +87,13 @@ when there is none). Any other failure to read SHALL be an error status, never `
 - **WHEN** the VCS answers with a server error while reading the repository
 - **THEN** the answer is a `5xx` error, not `MISSING`
 
+#### Scenario: Bitbucket default branch without commits
+
+- **WHEN** a Bitbucket repository has branches but its default branch has no commits (a push went
+  to another branch of an empty repository)
+- **THEN** the state is `PRESENT` with `hasCommits` true, `rootCommitMarker` null and
+  `defaultBranch` null, not an error
+
 ### Requirement: Create writes the marker in the create call
 
 `POST /rest/api/2/repository?sshUrl=` (multipart: `marker`, `branch`, optional
@@ -174,6 +181,13 @@ branch, or delete a repository.
 
 - **WHEN** the description is `m1` but the root commit has no `Provisioning-Marker: m1` trailer
 - **THEN** the answer is `409 REPOSITORY_CONFLICT` and nothing is written
+
+#### Scenario: Our repository whose root is unknown
+
+- **WHEN** the description is `m1` and the state has commits but no `rootCommitMarker` (Bitbucket,
+  default branch without commits), and a create with marker `m1` is sent
+- **THEN** with content the answer is `409 REPOSITORY_CONFLICT`, without content `200`, and
+  nothing is written
 
 #### Scenario: Empty repository on another default branch
 

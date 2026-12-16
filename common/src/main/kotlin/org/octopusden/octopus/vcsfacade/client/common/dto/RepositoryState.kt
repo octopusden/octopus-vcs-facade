@@ -6,9 +6,11 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
  * What a VCS holds for a repository.
  *
  * @property marker the repository description, verbatim
- * @property defaultBranch the default branch name
+ * @property defaultBranch the default branch name; `null` when unknown (Bitbucket can report `hasCommits` with this
+ *   unknown, when the default branch has no commits while other branches exist)
  * @property hasCommits whether the repository has any commit
- * @property rootCommitMarker the `Provisioning-Marker` trailer of the root commit (the end of the default branch's first-parent history)
+ * @property rootCommitMarker the `Provisioning-Marker` trailer of the root commit (the end of the default branch's
+ *   first-parent history); `null` when there is no such trailer, or when the root is unknown (see [defaultBranch])
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RepositoryState(

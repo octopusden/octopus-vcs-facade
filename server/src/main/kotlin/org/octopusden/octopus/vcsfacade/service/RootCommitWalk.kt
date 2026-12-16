@@ -66,6 +66,22 @@ fun presentRepositoryState(
 )
 
 /**
+ * The state of a repository that has commits whose root is unknown: Bitbucket's default branch cannot be read, and here
+ * it has no commits while other branches exist (a push created another branch in an empty repository). The repository is
+ * not empty, so nothing may be pushed to it, but there is no root to take a marker from and no default branch to name.
+ *
+ * @param description the repository description, verbatim; empty counts as none
+ */
+fun presentRepositoryStateOfUnknownRoot(description: String?) =
+    RepositoryState(
+        RepositoryStatus.PRESENT,
+        marker = description?.takeIf { it.isNotEmpty() },
+        defaultBranch = null,
+        hasCommits = true,
+        rootCommitMarker = null,
+    )
+
+/**
  * Runs a read made after the provider has already found the repository. A provider "not found" ([E]) there means
  * the repository vanished or became unreadable mid-read: that is a failed read, never a missing repository.
  */
