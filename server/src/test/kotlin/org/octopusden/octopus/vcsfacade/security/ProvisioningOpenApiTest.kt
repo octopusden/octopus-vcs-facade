@@ -19,7 +19,8 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 
 /**
- * The generated API description of the create: `sshUrl` is its only parameter, and the parts are a multipart body.
+ * The generated API description of the provisioning operations: the create has `sshUrl` as its only parameter and takes
+ * its parts as a multipart body, and each operation lists exactly the statuses it declares.
  */
 @WebMvcTest(
     properties = [
@@ -76,5 +77,47 @@ class ProvisioningOpenApiTest : ExistingEndpointsTest() {
                 "no description for $it",
             )
         }
+    }
+
+    private fun statuses(
+        path: String,
+        method: String,
+    ): Set<String> {
+        val body = mockMvc
+            .perform(get("/v3/api-docs"))
+            .andReturn()
+            .response.contentAsString
+        return ObjectMapper()
+            .readTree(body)
+            .path("paths")
+            .path(path)
+            .path(method)
+            .path("responses")
+            .fieldNames()
+            .asSequence()
+            .toSet()
+    }
+
+    @Test
+    fun `the group check lists exactly its declared statuses`() {
+        assertEquals(setOf("200", "400", "401", "403", "500"), statuses("/rest/api/2/groups", "get"))
+    }
+
+    @Test
+    fun `the state read lists exactly its declared statuses`() {
+        assertEquals(setOf("200", "400", "401", "403", "500"), statuses("/rest/api/2/repository/state", "get"))
+    }
+
+    @Test
+    fun `the create lists exactly its declared statuses`() {
+        assertEquals(
+            setOf("200", "201", "400", "401", "403", "409", "413", "415", "500", "502"),
+            statuses("/rest/api/2/repository", "post"),
+        )
+    }
+
+    @Test
+    fun `the operations of other controllers keep their statuses`() {
+        assertTrue("202" in statuses("/rest/api/2/repository", "get"))
     }
 }
