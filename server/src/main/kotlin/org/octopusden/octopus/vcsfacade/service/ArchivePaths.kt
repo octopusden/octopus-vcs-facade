@@ -150,8 +150,9 @@ internal class ArchivePaths {
  * since a checkout on Windows or macOS reads `D` as `d`: with `d -> .`, a link `x -> D/..` would otherwise look inside
  * the root and climb out of it there. A name that matches nothing either way stays outside the archive, as before.
  * A link that goes through a name another sibling shares as checked out (`d/` and `D/`) is a violation, since the
- * checkout may keep either or merge them and the target cannot be resolved with certainty. Such siblings are fine
- * when no link passes through them, as Git allows.
+ * checkout may keep either or merge them and the target cannot be resolved with certainty. A link inside such a
+ * directory is a violation too, not just one that goes through it. Such siblings are fine when no link is in or
+ * passes through them, as Git allows.
  *
  * The work is bounded: a chain is at most [MAX_HOPS] links long, counting the link being checked, and all links of
  * one zip together take at most [maxSteps] steps (one per path segment processed).
@@ -198,6 +199,13 @@ internal class SymlinkChains(
         private val frames = ArrayDeque(listOf(Frame(link.targetSegments)))
 
         fun run(): String? {
+            // A checkout may merge the link's own directory with a same-named sibling, so what is inside it is uncertain too.
+            var dir: PathNode? = current
+            while (dir != null) {
+                spend()
+                if (dir.ambiguous) return THROUGH_AMBIGUOUS
+                dir = dir.parent
+            }
             while (frames.isNotEmpty()) {
                 val frame = frames.last()
                 if (frame.index >= frame.segments.size) {
@@ -235,7 +243,7 @@ internal class SymlinkChains(
             val child = current.childAsCheckedOut(segment)
             when {
                 child == null -> missing = 1
-                child.ambiguous -> return "is a symlink through names a case-insensitive checkout cannot tell apart"
+                child.ambiguous -> return THROUGH_AMBIGUOUS
                 child.kind == PathNode.Kind.SYMLINK -> {
                     // Followed from its own directory: the link is replaced by its target.
                     if (++hops > MAX_HOPS) return "is a loop or a chain of more than $MAX_HOPS symlinks"
@@ -250,5 +258,6 @@ internal class SymlinkChains(
     companion object {
         const val MAX_HOPS = 40
         const val MAX_STEPS = 1_000_000L
+        private const val THROUGH_AMBIGUOUS = "is a symlink through names a case-insensitive checkout cannot tell apart"
     }
 }
