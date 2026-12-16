@@ -109,6 +109,9 @@ Read the state first, then:
 - Bitbucket cannot report the default branch of an empty repository; it then counts as unknown
   and the create goes on.
 - Every `409` body carries the state that was found, so the caller can show it.
+- **Ownership the service cannot settle answers `409 REPOSITORY_EXISTS`.** A cleared description
+  (history ours, description empty) and copied history (another description, our root trailer)
+  look the same, so neither is ours. The body carries `rootCommitMarker`, so an operator can decide.
 - **Bitbucket, another `branch` on an empty repository.** The push lands, but Bitbucket's default
   branch still points to a branch that does not exist (the client cannot change it). Later reads
   answer the state of D3 (commits, root and default branch unknown). A later create with our marker

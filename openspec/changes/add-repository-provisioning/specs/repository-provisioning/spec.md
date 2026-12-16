@@ -189,6 +189,13 @@ branch, or delete a repository.
 - **THEN** with content the answer is `409 REPOSITORY_CONFLICT`, without content `200`, and
   nothing is written
 
+#### Scenario: Ownership that cannot be settled
+
+- **WHEN** the repository has commits and its root trailer is `m1`, but its description is empty
+  or another one
+- **THEN** the answer is `409 REPOSITORY_EXISTS`, nothing is written, and the body carries
+  `rootCommitMarker`
+
 #### Scenario: Empty repository on another default branch
 
 - **WHEN** the description is `m1`, the repository holds no commits and its reported default

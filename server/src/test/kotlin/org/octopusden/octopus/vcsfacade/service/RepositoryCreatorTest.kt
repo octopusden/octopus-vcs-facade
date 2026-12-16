@@ -196,6 +196,34 @@ class RepositoryCreatorTest {
         }
     }
 
+    // ownership the service cannot settle: a cleared description and copied history look the same
+
+    @Test
+    fun `a cleared description with our root trailer is exists, with or without content, and writes nothing`() {
+        listOf(true, false).forEach { withContent ->
+            val state = withCommits(marker = null, root = "m1")
+            val provider = FakeProvider(state)
+            val exception = assertThrows(RepositoryExistsException::class.java) {
+                create(provider, request(withContent = withContent))
+            }
+            assertEquals(state, exception.state)
+            assertNothingWritten(provider)
+        }
+    }
+
+    @Test
+    fun `copied history under another description is exists, with or without content, and writes nothing`() {
+        listOf(true, false).forEach { withContent ->
+            val state = withCommits(marker = "other", root = "m1")
+            val provider = FakeProvider(state)
+            val exception = assertThrows(RepositoryExistsException::class.java) {
+                create(provider, request(withContent = withContent))
+            }
+            assertEquals(state, exception.state)
+            assertNothingWritten(provider)
+        }
+    }
+
     // Bitbucket: the default branch has no commits while another branch has; the root and the default branch are unknown
 
     @Test
