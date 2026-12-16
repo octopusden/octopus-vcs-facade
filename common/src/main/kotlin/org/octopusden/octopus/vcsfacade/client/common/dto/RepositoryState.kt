@@ -5,7 +5,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 /**
  * What a VCS holds for a repository.
  *
- * @property marker the repository description, verbatim
+ * @property marker the repository description, verbatim, for any repository and not only a provisioned one; an empty
+ *   description counts as no marker (`null`). It is an idempotency key, not proof of ownership: anyone who can edit
+ *   the description can set or copy it
  * @property defaultBranch the default branch name; `null` when unknown (Bitbucket can report `hasCommits` with this
  *   unknown, when the default branch has no commits while other branches exist)
  * @property hasCommits whether the repository has any commit
