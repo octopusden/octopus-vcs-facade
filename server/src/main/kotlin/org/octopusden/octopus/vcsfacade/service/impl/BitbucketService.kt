@@ -46,6 +46,7 @@ import org.octopusden.octopus.vcsfacade.service.RootCommitWalk
 import org.octopusden.octopus.vcsfacade.service.VcsService
 import org.octopusden.octopus.vcsfacade.service.presentRepositoryState
 import org.octopusden.octopus.vcsfacade.service.readOfFoundRepository
+import org.octopusden.octopus.vcsfacade.service.skipsRoot
 import org.slf4j.LoggerFactory
 import java.util.Date
 
@@ -66,6 +67,7 @@ class BitbucketService(
     override fun getRepositoryState(
         group: String,
         repository: String,
+        rootMarkerFor: String?,
     ): RepositoryState {
         log.trace("=> getRepositoryState({}, {})", group, repository)
         val client = checkNotNull(provisioningClient) { "VCS service '$id' has no provisioning credential" }
@@ -98,14 +100,15 @@ class BitbucketService(
             "Repository '$group/$repository' has branches but its default branch has no commits: " +
                 "the default branch is missing or the repository changed during the read"
         }
-        val root = firstPage?.takeIf { head != null }?.let { page ->
+        val walks = !skipsRoot(rootMarkerFor, bitbucketRepository.description)
+        val root = firstPage?.takeIf { head != null && walks }?.let { page ->
             readOfFoundRepository<NotFoundException, _>(group, repository) {
                 RootCommitWalk.find(bitbucketCommitPages(client, group, repository, page))
             }
         }
         // The client cannot read the default branch itself; it is named only when a single branch points at the head.
         val defaultBranch = head?.let { h -> branches.singleOrNull { it.latestCommit == h.id } }?.displayId
-        return presentRepositoryState(bitbucketRepository.description, defaultBranch, root)
+        return presentRepositoryState(bitbucketRepository.description, defaultBranch, root, hasCommits = head != null)
             .also { log.trace("<= getRepositoryState({}, {}): {}", group, repository, it) }
     }
 

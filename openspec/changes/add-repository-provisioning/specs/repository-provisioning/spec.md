@@ -75,7 +75,9 @@ other failure to read it SHALL be an error status, never `exists: false`.
 VCS reports the repository or its group missing. Otherwise it SHALL answer `200` with `status`
 `PRESENT`, the repository description as `marker`, `defaultBranch`, `hasCommits`, and the
 `Provisioning-Marker` trailer of the default branch's root commit as `rootCommitMarker` (null
-when there is none). Any other failure to read SHALL be an error status, never `MISSING`.
+when there is none). Any other failure to read SHALL be an error status, never `MISSING`; this
+includes a default branch history longer than 100 pages of the provider's page size, whose root
+commit is not looked for further.
 
 #### Scenario: Repository made by an earlier create
 
@@ -148,7 +150,8 @@ repository's description equals the request's marker:
 - description equals the marker and nothing is missing: answer `200`;
 - description equals the marker, commits present, root commit trailer differs, content sent:
   answer `409 REPOSITORY_CONFLICT`;
-- any other description: answer `409 REPOSITORY_EXISTS`.
+- any other description: answer `409 REPOSITORY_EXISTS`, without reading the root commit (the
+  state's `rootCommitMarker` is null).
 
 Every `409` body SHALL include the state found. Create SHALL never force-push, overwrite a
 branch, or delete a repository.
@@ -168,7 +171,7 @@ branch, or delete a repository.
 
 - **WHEN** the repository exists with another description, or none
 - **THEN** the answer is `409 REPOSITORY_EXISTS`, nothing is written, and the body shows the
-  description found
+  description found, with `rootCommitMarker` null
 
 #### Scenario: Our repository with someone else's content
 

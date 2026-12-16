@@ -8,7 +8,7 @@ import org.octopusden.octopus.vcsfacade.service.WalkCommit
 
 /**
  * The commits of the default branch, newest first, one provider page after another; a page is requested
- * only when the consumer asks for it.
+ * only when the consumer asks for it. Only a commit without parents keeps its message.
  */
 internal fun bitbucketCommitPages(
     client: BitbucketClient,
@@ -18,7 +18,12 @@ internal fun bitbucketCommitPages(
 ) = sequence {
     var page: BitbucketEntityList<BitbucketCommit>? = firstPage
     while (page != null) {
-        yield(page.values.map { WalkCommit(it.id, it.parents.map { parent -> parent.id }, it.message) })
+        yield(
+            page.values.map { commit ->
+                // the message matters only for a root candidate
+                WalkCommit(commit.id, commit.parents.map { it.id }, commit.message.takeIf { commit.parents.isEmpty() })
+            },
+        )
         val start = page.nextPageStart.takeUnless { page?.isLastPage == true }
         page = start?.let { client.getCommits(group, repository, mapOf("limit" to ENTITY_LIMIT, "start" to it)) }
     }

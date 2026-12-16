@@ -44,6 +44,7 @@ class RepositoryCreatorTest {
     ) : ProvisioningProvider {
         private val script = reads.toList()
         var reads = 0
+        val rootMarkersAsked = mutableListOf<String?>()
         val creates = mutableListOf<Pair<String, String>>()
         var createFailure: RuntimeException? = null
         var pushTargetFailure: RuntimeException? = null
@@ -58,7 +59,9 @@ class RepositoryCreatorTest {
         override fun getRepositoryState(
             group: String,
             repository: String,
+            rootMarkerFor: String?,
         ): RepositoryState {
+            rootMarkersAsked += rootMarkerFor
             reads++
             if (reads == failReadNumber) throw readFailure!!
             return script[minOf(reads, script.size) - 1]
@@ -193,6 +196,13 @@ class RepositoryCreatorTest {
             assertEquals(state, exception.state)
             assertNothingWritten(provider)
         }
+    }
+
+    @Test
+    fun `every state read asks for the root only against the request's marker`() {
+        val provider = FakeProvider(withCommits(marker = "other", root = null))
+        assertThrows(RepositoryExistsException::class.java) { create(provider, request(marker = "m1")) }
+        assertEquals(listOf<String?>("m1"), provider.rootMarkersAsked)
     }
 
     @Test

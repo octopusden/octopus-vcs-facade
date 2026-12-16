@@ -105,7 +105,8 @@ class ProvisioningController(
         summary = "Get the provisioning state of a repository",
         description = "Answers 200 with status MISSING when the VCS reports the repository or its group missing, " +
             "otherwise PRESENT with the description (marker), default branch, whether it has commits and the " +
-            "Provisioning-Marker trailer of the root commit. A failure to read is an error status, never MISSING. " +
+            "Provisioning-Marker trailer of the root commit. A failure to read is an error status, never MISSING; " +
+            "so is a default branch history longer than 100 pages of the provider's page size. " +
             "Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
     )

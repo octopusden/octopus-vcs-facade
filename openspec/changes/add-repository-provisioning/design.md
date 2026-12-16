@@ -67,9 +67,13 @@ any write after the first commit; providers other than Bitbucket and Gitea.
   "rootCommitMarker": "…" | null } // the Provisioning-Marker trailer of the root commit
 ```
 
-- The root commit is the end of the default branch's first-parent history. Repositories at
-  provisioning time are young, so walking the history through the provider API is acceptable in
-  phase 1.
+- The root commit is the end of the default branch's first-parent history, found by walking it
+  through the provider API. The walk reads at most 100 pages of the provider's page size, the
+  first page included; a longer history answers a 5xx with error code `OTHER`, never `MISSING`.
+  Commit messages are kept only for a root candidate (a commit without parents). Create reads the
+  root commit only when the description equals the request's marker; for any other description
+  `rootCommitMarker` is null and the `409 REPOSITORY_EXISTS` is answered without walking the
+  history.
 - **Bitbucket's `defaultBranch` is partial.** external-systems-client 2.1.0 has no default-branch
   call, and `BitbucketBranch` drops Bitbucket's `isDefault` flag. vcs-facade walks the default
   branch's history and names a branch only when exactly one branch points at its head commit

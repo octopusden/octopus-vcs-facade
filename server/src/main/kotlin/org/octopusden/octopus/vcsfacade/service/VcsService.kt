@@ -53,9 +53,15 @@ abstract class VcsService(
      */
     abstract fun groupExists(group: String): Boolean
 
+    /**
+     * @param rootMarkerFor when not `null` and the repository description is not exactly equal to it, the root
+     *   commit is not read and `rootCommitMarker` is `null`; `hasCommits` is accurate either way. `null` always
+     *   reads the root commit.
+     */
     abstract fun getRepositoryState(
         group: String,
         repository: String,
+        rootMarkerFor: String? = null,
     ): RepositoryState
 
     /**
