@@ -412,6 +412,15 @@ class ContentValidatorTest {
     }
 
     @Test
+    fun `the walk up through the link's own directories counts towards the step budget`() {
+        // 4 ancestor steps (c, b, a, root) and 1 target segment; without the ancestor steps it would cost 1.
+        val zip = TestZips.zip { symlink("a/b/c/l", "x") }
+        ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 5).validate(zip)
+        val small = ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 4)
+        assertTrue(rejected(zip, small).message!!.contains("too many steps"))
+    }
+
+    @Test
     fun `a file then a directory of the same path is rejected`() {
         rejected(TestZips.zip { file("a").directory("a/") })
         rejected(TestZips.zip { symlink("a", "b").directory("a/") })
