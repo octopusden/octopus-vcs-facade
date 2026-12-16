@@ -222,7 +222,8 @@ class ProvisioningController(
             responseCode = "409",
             description = "REPOSITORY_EXISTS: the repository exists with another description (also found after a rejected push); " +
                 "REPOSITORY_CONFLICT: it carries the marker but holds other content, or another default branch, or the " +
-                "repository is gone after a rejected push. The body carries repositoryState",
+                "repository is gone after a rejected push. The body carries repositoryState; " +
+                "with REPOSITORY_EXISTS its rootCommitMarker is null, as the root commit is not read",
             content = [
                 Content(
                     schema = Schema(implementation = ErrorResponse::class),
