@@ -171,6 +171,23 @@ subprojects {
             mavenBom("org.springframework.boot:spring-boot-dependencies:${properties["spring-boot.version"]}")
             mavenBom("org.springframework.cloud:spring-cloud-dependencies:${properties["spring-cloud.version"]}")
         }
+        // Spring Boot 3.2.2 pins JUnit to 5.10.1, whose @TempDir fails the cleanup race against
+        // JGit's background auto-GC (NoSuchFileException on remote.git/gc.log.lock is not suppressed).
+        // 5.10.3 fixes exactly that ("TempDir suppresses NoSuchFileException when deleting files that
+        // may have been deleted by another thread or process"). io.spring.dependency-management gives
+        // the first imported BOM precedence, so an extra junit-bom import would be ignored — override
+        // the coordinates explicitly instead.
+        dependencies {
+            dependencySet("org.junit.jupiter:5.10.3") {
+                entry("junit-jupiter")
+                entry("junit-jupiter-api")
+                entry("junit-jupiter-engine")
+                entry("junit-jupiter-params")
+            }
+            dependency("org.junit.platform:junit-platform-engine:1.10.3")
+            dependency("org.junit.platform:junit-platform-launcher:1.10.3")
+            dependency("org.junit.platform:junit-platform-commons:1.10.3")
+        }
     }
 
     ext {
