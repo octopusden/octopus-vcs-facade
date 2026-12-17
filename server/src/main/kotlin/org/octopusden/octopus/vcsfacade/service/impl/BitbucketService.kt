@@ -45,6 +45,7 @@ import org.octopusden.octopus.vcsfacade.dto.HashOrRefOrDate
 import org.octopusden.octopus.vcsfacade.service.RootCommitWalk
 import org.octopusden.octopus.vcsfacade.service.VcsService
 import org.octopusden.octopus.vcsfacade.service.presentRepositoryState
+import org.octopusden.octopus.vcsfacade.service.presentRepositoryStateOfUnknownRoot
 import org.octopusden.octopus.vcsfacade.service.readOfFoundRepository
 import org.octopusden.octopus.vcsfacade.service.skipsRoot
 import org.slf4j.LoggerFactory
@@ -96,9 +97,11 @@ class BitbucketService(
         val firstPage =
             if (commitsBeforeBranches?.values.isNullOrEmpty() && branches.isNotEmpty()) readFirstPage() else commitsBeforeBranches
         val head = firstPage?.values?.firstOrNull()
-        check(head != null || branches.isEmpty()) {
-            "Repository '$group/$repository' has branches but its default branch has no commits: " +
-                "the default branch is missing or the repository changed during the read"
+        if (head == null && branches.isNotEmpty()) {
+            // The default branch is missing (a push to another branch of an empty repository does not create it) and the
+            // client cannot read which branch is the default. The repository has commits; its root is unknown.
+            return presentRepositoryStateOfUnknownRoot(bitbucketRepository.description)
+                .also { log.trace("<= getRepositoryState({}, {}): {}", group, repository, it) }
         }
         val walks = !skipsRoot(rootMarkerFor, bitbucketRepository.description)
         val root = firstPage?.takeIf { head != null && walks }?.let { page ->

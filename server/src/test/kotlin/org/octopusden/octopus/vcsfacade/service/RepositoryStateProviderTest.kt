@@ -41,6 +41,11 @@ class RepositoryStateProviderTest {
 
     private val rootMessage = "Initial content\n\nProvisioning-Marker: m-1"
 
+    // The default branch cannot be read, so a missing one with other branches present is a repository with commits
+    // and an unknown root, not a failed read.
+    private val unknownRootState =
+        RepositoryState(RepositoryStatus.PRESENT, "m-1", defaultBranch = null, hasCommits = true, rootCommitMarker = null)
+
     private val bitbucketClient = mock(BitbucketClient::class.java)
     private val bitbucket = BitbucketService(serviceProperties(VcsServiceType.BITBUCKET, provisioning), bitbucketClient)
 
@@ -414,24 +419,30 @@ class RepositoryStateProviderTest {
     }
 
     @Test
-    fun `bitbucket not found on the first commits page while branches exist is a failed read`() {
+    fun `bitbucket not found on the first commits page while branches exist is present with an unknown root`() {
         givenBitbucketRepository()
         `when`(bitbucketClient.getCommits(anyString(), anyString(), anyMap())).thenThrow(BitbucketNotFoundException("gone"))
         bitbucketBranches(branch("main", "a"))
-        val e = assertThrows(IllegalStateException::class.java) { bitbucket.getRepositoryState("proj", "repo") }
-        assertTrue(e.message!!.contains("has branches but its default branch has no commits"), "message: ${e.message}")
+        assertEquals(unknownRootState, bitbucket.getRepositoryState("proj", "repo"))
         // read once more because a push may have landed in between
         verify(bitbucketClient, times(2)).getCommits(anyString(), anyString(), anyMap())
     }
 
     @Test
-    fun `bitbucket empty first commits page while branches exist is a failed read`() {
+    fun `bitbucket empty first commits page while branches exist is present with an unknown root`() {
         givenBitbucketRepository()
         bitbucketPages(emptyList())
         bitbucketBranches(branch("main", "a"))
-        val e = assertThrows(IllegalStateException::class.java) { bitbucket.getRepositoryState("proj", "repo") }
-        assertTrue(e.message!!.contains("has branches but its default branch has no commits"), "message: ${e.message}")
+        assertEquals(unknownRootState, bitbucket.getRepositoryState("proj", "repo"))
         verify(bitbucketClient, times(2)).getCommits(anyString(), anyString(), anyMap())
+    }
+
+    @Test
+    fun `bitbucket unknown root keeps no marker for an empty description`() {
+        givenBitbucketRepository(description = "")
+        bitbucketPages(emptyList())
+        bitbucketBranches(branch("main", "a"))
+        assertEquals(unknownRootState.copy(marker = null), bitbucket.getRepositoryState("proj", "repo"))
     }
 
     @Test
@@ -508,13 +519,13 @@ class RepositoryStateProviderTest {
     }
 
     @Test
-    fun `bitbucket skipped root walk keeps the consistency checks and reports an empty repository`() {
+    fun `bitbucket skipped root walk still tells an empty repository from one with an unknown root`() {
         givenBitbucketRepository(description = "other")
         `when`(bitbucketClient.getCommits(anyString(), anyString(), anyMap())).thenThrow(BitbucketNotFoundException("no commits"))
         bitbucketBranches()
         assertEquals(false, bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1").hasCommits)
         bitbucketBranches(branch("main", "a"))
-        assertThrows(IllegalStateException::class.java) { bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1") }
+        assertEquals(unknownRootState.copy(marker = "other"), bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1"))
     }
 
     @Test

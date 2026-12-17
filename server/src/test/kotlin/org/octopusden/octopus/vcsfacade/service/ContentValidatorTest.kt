@@ -201,6 +201,24 @@ class ContentValidatorTest {
     }
 
     @Test
+    fun `a symlink inside a directory whose name differs from a sibling only in case is rejected, in any entry order`() {
+        val first = TestZips.zip { symlink("d/x", "y/../..").symlink("D/y", ".") }
+        val second = TestZips.zip { symlink("D/y", ".").symlink("d/x", "y/../..") }
+        val message = rejected(first).message!!
+        assertTrue(message.contains("'d/x'"), message)
+        assertTrue(message.contains("cannot tell apart"), message)
+        val reversed = rejected(second).message!!
+        // D/y is a link inside an ambiguous directory too, and comes first here
+        assertTrue(reversed.contains("cannot tell apart"), reversed)
+    }
+
+    @Test
+    fun `a symlink below a directory whose name differs from a sibling only in case is rejected`() {
+        val message = rejected(TestZips.zip { symlink("d/sub/x", "../y/../..").symlink("D/y", ".") }).message!!
+        assertTrue(message.contains("'d/sub/x'"), message)
+    }
+
+    @Test
     fun `a symlink through names that differ only in Unicode normalization is rejected, exact or not, in any entry order`() {
         val first = TestZips.zip { directory("sub/").symlink("\u00e9", "sub").symlink("e\u0301", ".").symlink("x", "\u00c9/..") }
         val second = TestZips.zip { directory("sub/").symlink("e\u0301", ".").symlink("\u00e9", "sub").symlink("x", "\u00c9/..") }
@@ -391,6 +409,15 @@ class ContentValidatorTest {
         val small = ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 20)
         assertTrue(rejected(zip, small).message!!.contains("too many steps"))
         ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 1000).validate(zip)
+    }
+
+    @Test
+    fun `the walk up through the link's own directories counts towards the step budget`() {
+        // 4 ancestor steps (c, b, a, root) and 1 target segment; without the ancestor steps it would cost 1.
+        val zip = TestZips.zip { symlink("a/b/c/l", "x") }
+        ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 5).validate(zip)
+        val small = ContentValidator(1024 * 1024, ContentValidator.MAX_ENTRIES, 4)
+        assertTrue(rejected(zip, small).message!!.contains("too many steps"))
     }
 
     @Test
