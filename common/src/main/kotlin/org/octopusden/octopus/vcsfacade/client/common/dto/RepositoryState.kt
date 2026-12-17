@@ -12,7 +12,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
  *   unknown, when the default branch has no commits while other branches exist)
  * @property hasCommits whether the repository has any commit
  * @property rootCommitMarker the `Provisioning-Marker` trailer of the root commit (the end of the default branch's
- *   first-parent history); `null` when there is no such trailer, or when the root is unknown (see [defaultBranch])
+ *   first-parent history); `null` when there is no such trailer, or when the root is unknown (see [defaultBranch]),
+ *   or in a `409 REPOSITORY_EXISTS` when the history is longer than the root walk reads
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RepositoryState(

@@ -140,7 +140,7 @@ class RootCommitWalkTest {
                 listOf(commit("a")),
             ),
         )
-        val e = assertThrows(IllegalStateException::class.java) { RootCommitWalk.find(pages.asSequence(), maxPages = 3) }
+        val e = assertThrows(HistoryTooLongException::class.java) { RootCommitWalk.find(pages.asSequence(), maxPages = 3) }
         assertTrue(e.message!!.contains("3 pages"), "message: ${e.message}")
         assertEquals(listOf(0, 1, 2), pages.requested)
     }

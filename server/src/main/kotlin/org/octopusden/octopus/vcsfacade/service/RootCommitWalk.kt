@@ -16,6 +16,13 @@ data class WalkCommit(
 )
 
 /**
+ * The history needs more pages than a root walk may read.
+ */
+class HistoryTooLongException(
+    message: String,
+) : IllegalStateException(message)
+
+/**
  * Finds the root commit of a history: the end of the first-parent chain from the head.
  */
 object RootCommitWalk {
@@ -29,8 +36,8 @@ object RootCommitWalk {
      *   requested once the chain has ended
      * @param maxPages the most pages to pull from [pages], the first one included
      * @return the root commit, or `null` when the history is empty
-     * @throws IllegalStateException when the pages end before the chain does, or the chain needs more than
-     *   [maxPages] pages
+     * @throws HistoryTooLongException when the chain needs more than [maxPages] pages
+     * @throws IllegalStateException when the pages end before the chain does
      */
     fun find(
         pages: Sequence<List<WalkCommit>>,
@@ -49,8 +56,10 @@ object RootCommitWalk {
             check(visited.add(current.id)) { "Commit '${current.id}' is its own ancestor" }
             val parentId = current.parents.firstOrNull() ?: return current
             while (parentId !in known) {
-                check(pulled < maxPages) {
-                    "The default branch history is longer than $maxPages pages; the root commit was not looked for further"
+                if (pulled >= maxPages) {
+                    throw HistoryTooLongException(
+                        "The default branch history is longer than $maxPages pages; the root commit was not looked for further",
+                    )
                 }
                 check(iterator.hasNext()) { "The history ended before parent '$parentId' of '${current.id}' was found" }
                 pulled++
@@ -67,9 +76,10 @@ object RootCommitWalk {
  * The state of a repository the provider found.
  *
  * @param description the repository description, verbatim; empty counts as none
- * @param root the root commit of the default branch, `null` when there are no commits or it was not read
+ * @param root the root commit of the default branch, `null` when there are no commits or the history is too long
+ *   to read it
  * @param hasCommits whether the default branch has commits; defaults to whether a [root] was found, so it is
- *   given when the root was not read
+ *   given when the root was not found though there are commits
  */
 fun presentRepositoryState(
     description: String?,
@@ -101,10 +111,10 @@ fun presentRepositoryStateOfUnknownRoot(description: String?) =
     )
 
 /**
- * Whether a read for [rootMarkerFor] may leave the root commit unread: the description is not exactly the marker,
- * so whatever the root commit says cannot change the decision.
+ * Whether a read for [rootMarkerFor] may leave the root commit unknown when the history is longer than the walk
+ * reads: the description is not exactly the marker, so the repository is not ours by its description anyway.
  */
-internal fun skipsRoot(
+internal fun rootMayStayUnknown(
     rootMarkerFor: String?,
     description: String?,
 ) = rootMarkerFor != null && description != rootMarkerFor

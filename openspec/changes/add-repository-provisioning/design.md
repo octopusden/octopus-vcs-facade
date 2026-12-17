@@ -70,10 +70,10 @@ any write after the first commit; providers other than Bitbucket and Gitea.
 - The root commit is the end of the default branch's first-parent history, found by walking it
   through the provider API. The walk reads at most 100 pages of the provider's page size, the
   first page included; a longer history answers a 5xx with error code `OTHER`, never `MISSING`.
-  Commit messages are kept only for a root candidate (a commit without parents). Create reads the
-  root commit only when the description equals the request's marker; for any other description
-  `rootCommitMarker` is null and the `409 REPOSITORY_EXISTS` is answered without walking the
-  history.
+  Commit messages are kept only for a root candidate (a commit without parents). Create still walks.
+  Above the cap, with a description other than the request's marker, the `409 REPOSITORY_EXISTS`
+  is answered with `rootCommitMarker` null instead of the 5xx; with the request's marker above
+  the cap it is the 5xx.
 - **Bitbucket's `defaultBranch` is partial.** external-systems-client 2.1.0 has no default-branch
   call, and `BitbucketBranch` drops Bitbucket's `isDefault` flag. vcs-facade walks the default
   branch's history and names a branch only when exactly one branch points at its head commit
@@ -115,7 +115,7 @@ Read the state first, then:
 - Every `409` body carries the state that was found, so the caller can show it.
 - **Ownership the service cannot settle answers `409 REPOSITORY_EXISTS`.** A cleared description
   (history ours, description empty) and copied history (another description, our root trailer)
-  look the same, so neither is ours. The body carries `rootCommitMarker`, so an operator can decide.
+  look the same, so neither is ours. The body carries `rootCommitMarker` (null when the history is longer than the cap), so an operator can decide.
 - **Bitbucket, another `branch` on an empty repository.** The push lands, but Bitbucket's default
   branch still points to a branch that does not exist (the client cannot change it). Later reads
   answer the state of D3 (commits, root and default branch unknown). A later create with our marker

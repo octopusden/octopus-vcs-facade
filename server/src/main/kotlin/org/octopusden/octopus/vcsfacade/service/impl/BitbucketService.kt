@@ -42,12 +42,13 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.Tag
 import org.octopusden.octopus.vcsfacade.client.common.dto.User
 import org.octopusden.octopus.vcsfacade.config.VcsProperties
 import org.octopusden.octopus.vcsfacade.dto.HashOrRefOrDate
+import org.octopusden.octopus.vcsfacade.service.HistoryTooLongException
 import org.octopusden.octopus.vcsfacade.service.RootCommitWalk
 import org.octopusden.octopus.vcsfacade.service.VcsService
 import org.octopusden.octopus.vcsfacade.service.presentRepositoryState
 import org.octopusden.octopus.vcsfacade.service.presentRepositoryStateOfUnknownRoot
 import org.octopusden.octopus.vcsfacade.service.readOfFoundRepository
-import org.octopusden.octopus.vcsfacade.service.skipsRoot
+import org.octopusden.octopus.vcsfacade.service.rootMayStayUnknown
 import org.slf4j.LoggerFactory
 import java.util.Date
 
@@ -103,10 +104,14 @@ class BitbucketService(
             return presentRepositoryStateOfUnknownRoot(bitbucketRepository.description)
                 .also { log.trace("<= getRepositoryState({}, {}): {}", group, repository, it) }
         }
-        val walks = !skipsRoot(rootMarkerFor, bitbucketRepository.description)
-        val root = firstPage?.takeIf { head != null && walks }?.let { page ->
-            readOfFoundRepository<NotFoundException, _>(group, repository) {
-                RootCommitWalk.find(bitbucketCommitPages(client, group, repository, page))
+        val root = firstPage?.takeIf { head != null }?.let { page ->
+            try {
+                readOfFoundRepository<NotFoundException, _>(group, repository) {
+                    RootCommitWalk.find(bitbucketCommitPages(client, group, repository, page))
+                }
+            } catch (e: HistoryTooLongException) {
+                if (!rootMayStayUnknown(rootMarkerFor, bitbucketRepository.description)) throw e
+                null
             }
         }
         // The client cannot read the default branch itself; it is named only when a single branch points at the head.

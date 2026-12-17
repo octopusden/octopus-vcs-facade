@@ -157,8 +157,7 @@ repository's description equals the request's marker:
 - description equals the marker and nothing is missing: answer `200`;
 - description equals the marker, commits present, root commit trailer differs, content sent:
   answer `409 REPOSITORY_CONFLICT`;
-- any other description: answer `409 REPOSITORY_EXISTS`, without reading the root commit (the
-  state's `rootCommitMarker` is null).
+- any other description: answer `409 REPOSITORY_EXISTS`.
 
 Every `409` body SHALL include the state found. Create SHALL never force-push, overwrite a
 branch, or delete a repository.
@@ -178,7 +177,7 @@ branch, or delete a repository.
 
 - **WHEN** the repository exists with another description, or none
 - **THEN** the answer is `409 REPOSITORY_EXISTS`, nothing is written, and the body shows the
-  description found, with `rootCommitMarker` null
+  description found
 
 #### Scenario: Our repository with someone else's content
 
@@ -198,6 +197,13 @@ branch, or delete a repository.
   or another one
 - **THEN** the answer is `409 REPOSITORY_EXISTS`, nothing is written, and the body carries
   `rootCommitMarker`
+
+#### Scenario: History longer than the cap under another description
+
+- **WHEN** the description is empty or another one and the default branch history is longer than
+  100 pages
+- **THEN** the answer is `409 REPOSITORY_EXISTS` with `rootCommitMarker` null, and nothing is
+  written
 
 #### Scenario: Empty repository on another default branch
 
