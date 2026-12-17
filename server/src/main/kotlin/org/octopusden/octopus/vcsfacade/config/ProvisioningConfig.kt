@@ -1,13 +1,17 @@
 package org.octopusden.octopus.vcsfacade.config
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.responses.ApiResponses
 import jakarta.servlet.MultipartConfigElement
 import org.apache.coyote.http11.AbstractHttp11Protocol
+import org.octopusden.octopus.vcsfacade.controller.ProvisioningController
 import org.octopusden.octopus.vcsfacade.security.ConditionalOnProvisioningEnabled
 import org.octopusden.octopus.vcsfacade.service.ContentPusher
 import org.octopusden.octopus.vcsfacade.service.ContentValidator
 import org.octopusden.octopus.vcsfacade.service.JGitContentPusher
 import org.octopusden.octopus.vcsfacade.service.RepositoryCreator
 import org.octopusden.octopus.vcsfacade.service.UploadedZips
+import org.springdoc.core.customizers.OperationCustomizer
 import org.springframework.boot.autoconfigure.web.ServerProperties
 import org.springframework.boot.web.embedded.tomcat.TomcatConnectorCustomizer
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
@@ -15,14 +19,16 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer
 import org.springframework.boot.web.servlet.MultipartConfigFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.annotation.AnnotatedElementUtils
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartResolver
 import org.springframework.web.multipart.support.StandardServletMultipartResolver
+import java.lang.reflect.AnnotatedElement
 import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Upload handling of the provisioning endpoint, only while provisioning is on; with it off, Spring Boot's
+ * Upload handling and API description of the provisioning endpoint, only while provisioning is on; with it off, Spring Boot's
  * `spring.servlet.multipart.*` settings and its resolver stay as they were.
  */
 @Configuration
@@ -100,6 +106,27 @@ class ProvisioningConfig {
             checkNotNull(properties.commitAuthor.name) { "The commit author name is not set" },
             checkNotNull(properties.commitAuthor.email) { "The commit author email is not set" },
         )
+
+    /**
+     * springdoc copies the `@ResponseStatus` of every `@ControllerAdvice` method that applies to a controller into each
+     * of its operations, so the provisioning operations would list statuses they never answer (and 202, the status of
+     * a deferred result, which they never use). This keeps only the statuses the controller declares with
+     * `@ApiResponse`, on the method or the class. Other controllers' operations are left as they are.
+     */
+    @Bean
+    fun provisioningDeclaredResponses(): OperationCustomizer =
+        OperationCustomizer { operation, handlerMethod ->
+            if (handlerMethod.beanType == ProvisioningController::class.java) {
+                val declared = mutableSetOf<String>()
+                listOf<AnnotatedElement>(handlerMethod.method, handlerMethod.beanType).forEach { element ->
+                    AnnotatedElementUtils
+                        .findMergedRepeatableAnnotations(element, ApiResponse::class.java, ApiResponses::class.java)
+                        .mapTo(declared) { it.responseCode }
+                }
+                operation.responses?.keys?.retainAll(declared)
+            }
+            operation
+        }
 
     @Bean
     fun repositoryCreator(pusher: ContentPusher): RepositoryCreator = RepositoryCreator(pusher)

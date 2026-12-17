@@ -31,9 +31,10 @@ class RepositoryCreatorTest {
     ) = RepositoryState(RepositoryStatus.PRESENT, marker, branch, hasCommits = false)
 
     private fun withCommits(
-        marker: String = "m1",
+        marker: String? = "m1",
         root: String? = "m1",
-    ) = RepositoryState(RepositoryStatus.PRESENT, marker, "main", hasCommits = true, rootCommitMarker = root)
+        branch: String? = "main",
+    ) = RepositoryState(RepositoryStatus.PRESENT, marker, branch, hasCommits = true, rootCommitMarker = root)
 
     /**
      * Answers the scripted [reads] in order (the last one repeats) and records every call. A create or a push
@@ -193,6 +194,55 @@ class RepositoryCreatorTest {
             assertEquals(state, exception.state)
             assertNothingWritten(provider)
         }
+    }
+
+    // ownership the service cannot settle: a cleared description and copied history look the same
+
+    @Test
+    fun `a cleared description with our root trailer is exists, with or without content, and writes nothing`() {
+        listOf(true, false).forEach { withContent ->
+            val state = withCommits(marker = null, root = "m1")
+            val provider = FakeProvider(state)
+            val exception = assertThrows(RepositoryExistsException::class.java) {
+                create(provider, request(withContent = withContent))
+            }
+            assertEquals(state, exception.state)
+            assertNothingWritten(provider)
+        }
+    }
+
+    @Test
+    fun `copied history under another description is exists, with or without content, and writes nothing`() {
+        listOf(true, false).forEach { withContent ->
+            val state = withCommits(marker = "other", root = "m1")
+            val provider = FakeProvider(state)
+            val exception = assertThrows(RepositoryExistsException::class.java) {
+                create(provider, request(withContent = withContent))
+            }
+            assertEquals(state, exception.state)
+            assertNothingWritten(provider)
+        }
+    }
+
+    // Bitbucket: the default branch has no commits while another branch has; the root and the default branch are unknown
+
+    @Test
+    fun `ours with commits and an unknown root and default branch with content is a conflict carrying the state`() {
+        val state = withCommits(root = null, branch = null)
+        val provider = FakeProvider(state)
+        val exception = assertThrows(RepositoryConflictException::class.java) { create(provider) }
+        assertEquals(state, exception.state)
+        assertNothingWritten(provider)
+    }
+
+    @Test
+    fun `ours with commits and an unknown root and default branch without content answers 200`() {
+        val state = withCommits(root = null, branch = null)
+        val provider = FakeProvider(state)
+        val result = create(provider, request(withContent = false))
+        assertNothingWritten(provider)
+        assertFalse(result.created)
+        assertEquals(state, result.state)
     }
 
     @Test

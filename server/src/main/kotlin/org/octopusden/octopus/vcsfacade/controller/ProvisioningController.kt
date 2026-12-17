@@ -105,7 +105,9 @@ class ProvisioningController(
         summary = "Get the provisioning state of a repository",
         description = "Answers 200 with status MISSING when the VCS reports the repository or its group missing, " +
             "otherwise PRESENT with the description (marker), default branch, whether it has commits and the " +
-            "Provisioning-Marker trailer of the root commit. A failure to read is an error status, never MISSING. " +
+            "Provisioning-Marker trailer of the root commit. On Bitbucket a repository whose default branch has no " +
+            "commits while other branches exist (a push to another branch of an empty repository) answers PRESENT with " +
+            "hasCommits true and no root marker or default branch. A failure to read is an error status, never MISSING. " +
             "Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
     )
