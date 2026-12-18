@@ -114,11 +114,11 @@ Errors:
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
-| 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`. |
+| 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`; its `rootCommitMarker` is `null` when the root commit has no trailer or the root is unknown, and with `REPOSITORY_EXISTS` also when the default branch history is longer than the 100-page cap. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
 | 502    | `REPOSITORY_EMPTY`: the repository is there, empty and marked, but the content could not be pushed or the push was refused, and it is still empty after the state was read again; a repeat pushes. Not for a failed push target lookup, which is `500`. |
-| 5xx    | The VCS could not be read, the create call of the VCS failed, the push target could not be determined, or the clone URL does not match `http-url`. This is never answered as "missing". |
+| 5xx    | The VCS could not be read, the create call of the VCS failed, the push target could not be determined, or the clone URL does not match `http-url`; also a default branch history longer than 100 pages of the provider's page size, which the root commit walk does not follow (error code `OTHER`). This is never answered as "missing". |
 
 Paths nothing is mapped to answer `404` with error code `OTHER` (not `NOT_FOUND`, which means a missing repository) and wrong methods `405`, with or without provisioning enabled.
 
@@ -143,7 +143,9 @@ The create reads the repository first and decides from what is there. Two terms:
 | Any other description                                            | –                   | `409 REPOSITORY_EXISTS`.                                                                              |
 
 Bitbucket can't report the default branch of an empty repository. It then counts as unknown and the create goes on.
-Every `409` body carries `repositoryState`, the state the decision was made from.
+Every `409` body carries `repositoryState`, the state the decision was made from. Its `rootCommitMarker` is `null`
+when the root commit has no trailer or the root is unknown, and for `REPOSITORY_EXISTS` also when the default branch
+history is longer than the 100-page cap.
 
 Two behaviours are intended:
 

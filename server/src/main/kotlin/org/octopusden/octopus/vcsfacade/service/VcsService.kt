@@ -53,9 +53,15 @@ abstract class VcsService(
      */
     abstract fun groupExists(group: String): Boolean
 
+    /**
+     * @param rootMarkerFor when not `null` and the repository description is not exactly equal to it, a history
+     *   longer than the root walk reads does not fail the read: `rootCommitMarker` is `null` and `hasCommits` is
+     *   `true`. `null`, or a description equal to it, fails the read then.
+     */
     abstract fun getRepositoryState(
         group: String,
         repository: String,
+        rootMarkerFor: String? = null,
     ): RepositoryState
 
     /**

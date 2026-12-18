@@ -33,7 +33,7 @@ class RepositoryCreator(
         repository: String,
         request: CreateRequest,
     ): CreateRepositoryResult {
-        val state = provider.getRepositoryState(group, repository)
+        val state = provider.getRepositoryState(group, repository, request.marker)
         return if (state.status == RepositoryStatus.MISSING) {
             createMissing(provider, group, repository, request)
         } else {
@@ -73,7 +73,7 @@ class RepositoryCreator(
         failure: Exception,
     ): CreateRepositoryResult {
         val raced = try {
-            provider.getRepositoryState(group, repository)
+            provider.getRepositoryState(group, repository, request.marker)
         } catch (readFailure: Exception) {
             throw couldNotCreate(failure).also { it.addSuppressed(readFailure) }
         }
@@ -179,7 +179,7 @@ class RepositoryCreator(
         request: CreateRequest,
         failure: Exception,
     ): CreateRepositoryResult {
-        val now = readAfter(failure) { settledState(provider, group, repository) }
+        val now = readAfter(failure) { settledState(provider, group, repository, request) }
         val ours = now.status == RepositoryStatus.PRESENT && now.marker == request.marker
         if (ours && isOurs(now, request)) return CreateRepositoryResult(created = false, state = now)
         // Any failure ends here, a hook's refusal included: if the repository is still empty after the reads,
@@ -196,12 +196,13 @@ class RepositoryCreator(
         provider: ProvisioningProvider,
         group: String,
         repository: String,
+        request: CreateRequest,
     ): RepositoryState {
-        var state = provider.getRepositoryState(group, repository)
+        var state = provider.getRepositoryState(group, repository, request.marker)
         var attempts = 1
         while (state.status == RepositoryStatus.PRESENT && !state.hasCommits && attempts++ < MAX_STATE_READS) {
             pause(STATE_READ_PAUSE_MILLIS)
-            state = provider.getRepositoryState(group, repository)
+            state = provider.getRepositoryState(group, repository, request.marker)
         }
         return state
     }

@@ -114,6 +114,7 @@ class VcsServiceSshUrlParsingTest {
         override fun getRepositoryState(
             group: String,
             repository: String,
+            rootMarkerFor: String?,
         ): RepositoryState = TODO()
 
         override fun createRepository(

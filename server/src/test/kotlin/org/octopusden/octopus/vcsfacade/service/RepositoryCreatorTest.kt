@@ -45,6 +45,7 @@ class RepositoryCreatorTest {
     ) : ProvisioningProvider {
         private val script = reads.toList()
         var reads = 0
+        val rootMarkersAsked = mutableListOf<String?>()
         val creates = mutableListOf<Pair<String, String>>()
         var createFailure: RuntimeException? = null
         var pushTargetFailure: RuntimeException? = null
@@ -59,7 +60,9 @@ class RepositoryCreatorTest {
         override fun getRepositoryState(
             group: String,
             repository: String,
+            rootMarkerFor: String?,
         ): RepositoryState {
+            rootMarkersAsked += rootMarkerFor
             reads++
             if (reads == failReadNumber) throw readFailure!!
             return script[minOf(reads, script.size) - 1]
@@ -246,6 +249,13 @@ class RepositoryCreatorTest {
     }
 
     @Test
+    fun `the first state read asks for the root only against the request's marker`() {
+        val provider = FakeProvider(withCommits(marker = "other", root = null))
+        assertThrows(RepositoryExistsException::class.java) { create(provider, request(marker = "m1")) }
+        assertEquals(listOf<String?>("m1"), provider.rootMarkersAsked)
+    }
+
+    @Test
     fun `no description is not ours`() {
         val provider = FakeProvider(empty(marker = null))
         assertThrows(RepositoryExistsException::class.java) { create(provider) }
@@ -354,6 +364,14 @@ class RepositoryCreatorTest {
     }
 
     @Test
+    fun `the read after a failed create asks for the root only against the request's marker`() {
+        val provider = FakeProvider(missing, withCommits(marker = "other", root = null))
+        provider.createFailure = IllegalStateException("repository already exists")
+        assertThrows(RepositoryExistsException::class.java) { create(provider, request(marker = "m1")) }
+        assertEquals(listOf<String?>("m1", "m1"), provider.rootMarkersAsked)
+    }
+
+    @Test
     fun `a lost create race against a foreign repository is exists`() {
         val provider = FakeProvider(missing, withCommits(marker = "other", root = "other"))
         provider.createFailure = IllegalStateException("repository already exists")
@@ -459,6 +477,14 @@ class RepositoryCreatorTest {
         assertEquals(withCommits(root = "m1"), result.state)
         assertEquals(4, provider.reads, "one read to decide, then until the commits show")
         assertEquals(listOf(500L, 500L), pauses)
+    }
+
+    @Test
+    fun `every read after a rejected push asks for the root only against the request's marker`() {
+        val provider = FakeProvider(empty(), empty(), empty(), withCommits(root = "m1"))
+        pusher.failure = PushRejectedException("branch exists")
+        create(provider, request(marker = "m1"))
+        assertEquals(List(4) { "m1" }, provider.rootMarkersAsked, "the deciding read and the three after the push")
     }
 
     @Test

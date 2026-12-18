@@ -28,6 +28,8 @@ import org.octopusden.octopus.vcsfacade.config.VcsProperties.Service.Provisionin
 import org.octopusden.octopus.vcsfacade.dto.VcsServiceType
 import org.octopusden.octopus.vcsfacade.service.impl.BitbucketService
 import org.octopusden.octopus.vcsfacade.service.impl.GiteaService
+import org.octopusden.octopus.vcsfacade.service.impl.bitbucketCommitPages
+import org.octopusden.octopus.vcsfacade.service.impl.giteaCommitPages
 import java.io.IOException
 import java.util.Date
 import org.octopusden.octopus.infrastructure.bitbucket.client.exception.NotFoundException as BitbucketNotFoundException
@@ -181,6 +183,84 @@ class RepositoryStateProviderTest {
         }
         assertFailedRead { gitea.getRepositoryState("team", "repo") }
     }
+
+    @Test
+    fun `gitea history longer than the page cap is a failed read and not a missing repository`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository())
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        giteaPages(*Array(pageCount) { i -> listOf(linearGiteaCommit(i, pageCount)) })
+        val e = assertThrows(IllegalStateException::class.java) { gitea.getRepositoryState("team", "repo") }
+        assertTrue(e.message!!.contains("${RootCommitWalk.MAX_HISTORY_PAGES} pages"), "message: ${e.message}")
+    }
+
+    @Test
+    fun `gitea blank description still reports the root commit marker and no marker`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository(description = " "))
+        giteaPages(listOf(giteaCommit("a", rootMessage)))
+        val state = gitea.getRepositoryState("team", "repo")
+        assertEquals("m-1", state.rootCommitMarker)
+        assertEquals(" ", state.marker)
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository(description = ""))
+        assertEquals(null, gitea.getRepositoryState("team", "repo").marker)
+        assertEquals("m-1", gitea.getRepositoryState("team", "repo").rootCommitMarker)
+    }
+
+    @Test
+    fun `gitea pages keep the message of a root candidate only`() {
+        giteaPages(listOf(giteaCommit("b", "second", "a"), giteaCommit("a", rootMessage)))
+        val page = giteaCommitPages(giteaClient, "team", "repo", "main").first()
+        assertEquals(listOf(null, rootMessage), page.map { it.message })
+    }
+
+    @Test
+    fun `gitea walks the root under another description and reports its marker`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository(description = "other"))
+        giteaPages(listOf(giteaCommit("a", rootMessage)))
+        assertEquals(
+            RepositoryState(RepositoryStatus.PRESENT, "other", "main", hasCommits = true, rootCommitMarker = "m-1"),
+            gitea.getRepositoryState("team", "repo", rootMarkerFor = "other-marker"),
+        )
+    }
+
+    @Test
+    fun `gitea history over the cap under another description leaves the root unknown`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository(description = "other"))
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        giteaPages(*Array(pageCount) { i -> listOf(linearGiteaCommit(i, pageCount)) })
+        assertEquals(
+            RepositoryState(RepositoryStatus.PRESENT, "other", "main", hasCommits = true, rootCommitMarker = null),
+            gitea.getRepositoryState("team", "repo", rootMarkerFor = "m-1"),
+        )
+        verify(giteaClient, times(RootCommitWalk.MAX_HISTORY_PAGES)).getCommits(anyString(), anyString(), anyMap())
+    }
+
+    @Test
+    fun `gitea history over the cap under the marker asked for is a failed read`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository())
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        giteaPages(*Array(pageCount) { i -> listOf(linearGiteaCommit(i, pageCount)) })
+        val e = assertThrows(IllegalStateException::class.java) { gitea.getRepositoryState("team", "repo", rootMarkerFor = "m-1") }
+        assertTrue(e.message!!.contains("${RootCommitWalk.MAX_HISTORY_PAGES} pages"), "message: ${e.message}")
+    }
+
+    @Test
+    fun `gitea empty repository reports no commits when a marker is asked for`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository(description = "other", empty = true))
+        assertEquals(false, gitea.getRepositoryState("team", "repo", rootMarkerFor = "m-1").hasCommits)
+    }
+
+    @Test
+    fun `gitea walks the root when the description is the marker asked for`() {
+        `when`(giteaClient.getRepository("team", "repo")).thenReturn(giteaRepository())
+        giteaPages(listOf(giteaCommit("a", rootMessage)))
+        assertEquals("m-1", gitea.getRepositoryState("team", "repo", rootMarkerFor = "m-1").rootCommitMarker)
+    }
+
+    // commit i of a linear history of count commits, one per page; the last one is the root
+    private fun linearGiteaCommit(
+        i: Int,
+        count: Int,
+    ) = if (i == count - 1) giteaCommit("c$i", rootMessage) else giteaCommit("c$i", "m", "c${i + 1}")
 
     private fun assertFailedRead(call: () -> Any?) {
         val e = assertThrows(IllegalStateException::class.java) { call() }
@@ -407,5 +487,80 @@ class RepositoryStateProviderTest {
         bitbucket.getRepositoryState("proj", "repo")
         verify(bitbucketClient, times(1)).getCommits(anyString(), anyString(), anyMap())
         verify(bitbucketClient, times(1)).getBranches(anyString(), anyString(), anyMap())
+    }
+
+    private fun linearBitbucketCommit(
+        i: Int,
+        count: Int,
+    ) = if (i == count - 1) bitbucketCommit("c$i", rootMessage) else bitbucketCommit("c$i", "m", "c${i + 1}")
+
+    @Test
+    fun `bitbucket history longer than the page cap is a failed read and not a missing repository`() {
+        givenBitbucketRepository()
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        bitbucketPages(*Array(pageCount) { i -> listOf(linearBitbucketCommit(i, pageCount)) })
+        bitbucketBranches(branch("main", "c0"))
+        val e = assertThrows(IllegalStateException::class.java) { bitbucket.getRepositoryState("proj", "repo") }
+        assertTrue(e.message!!.contains("${RootCommitWalk.MAX_HISTORY_PAGES} pages"), "message: ${e.message}")
+    }
+
+    @Test
+    fun `bitbucket blank description still reports the root commit marker and no marker`() {
+        givenBitbucketRepository(description = "")
+        bitbucketPages(listOf(bitbucketCommit("a", rootMessage)))
+        bitbucketBranches(branch("main", "a"))
+        val state = bitbucket.getRepositoryState("proj", "repo")
+        assertEquals("m-1", state.rootCommitMarker)
+        assertEquals(null, state.marker)
+    }
+
+    @Test
+    fun `bitbucket pages keep the message of a root candidate only`() {
+        val first =
+            BitbucketEntityList(listOf(bitbucketCommit("b", "second", "a"), bitbucketCommit("a", rootMessage)), 2, true, 0, 100, null)
+        val page = bitbucketCommitPages(bitbucketClient, "proj", "repo", first).first()
+        assertEquals(listOf(null, rootMessage), page.map { it.message })
+    }
+
+    @Test
+    fun `bitbucket walks the root under another description and reports its marker`() {
+        givenBitbucketRepository(description = "other")
+        bitbucketPages(listOf(bitbucketCommit("b", "second", "a")), listOf(bitbucketCommit("a", rootMessage)))
+        bitbucketBranches(branch("main", "b"))
+        assertEquals(
+            RepositoryState(RepositoryStatus.PRESENT, "other", "main", hasCommits = true, rootCommitMarker = "m-1"),
+            bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "other-marker"),
+        )
+    }
+
+    @Test
+    fun `bitbucket history over the cap under another description leaves the root unknown`() {
+        givenBitbucketRepository(description = "other")
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        bitbucketPages(*Array(pageCount) { i -> listOf(linearBitbucketCommit(i, pageCount)) })
+        bitbucketBranches(branch("main", "c0"))
+        assertEquals(
+            RepositoryState(RepositoryStatus.PRESENT, "other", "main", hasCommits = true, rootCommitMarker = null),
+            bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1"),
+        )
+        verify(bitbucketClient, times(RootCommitWalk.MAX_HISTORY_PAGES)).getCommits(anyString(), anyString(), anyMap())
+    }
+
+    @Test
+    fun `bitbucket history over the cap under the marker asked for is a failed read`() {
+        givenBitbucketRepository()
+        val pageCount = RootCommitWalk.MAX_HISTORY_PAGES + 1
+        bitbucketPages(*Array(pageCount) { i -> listOf(linearBitbucketCommit(i, pageCount)) })
+        bitbucketBranches(branch("main", "c0"))
+        val e = assertThrows(IllegalStateException::class.java) { bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1") }
+        assertTrue(e.message!!.contains("${RootCommitWalk.MAX_HISTORY_PAGES} pages"), "message: ${e.message}")
+    }
+
+    @Test
+    fun `bitbucket walks the root when the description is the marker asked for`() {
+        givenBitbucketRepository()
+        bitbucketPages(listOf(bitbucketCommit("b", "second", "a")), listOf(bitbucketCommit("a", rootMessage)))
+        bitbucketBranches(branch("main", "b"))
+        assertEquals("m-1", bitbucket.getRepositoryState("proj", "repo", rootMarkerFor = "m-1").rootCommitMarker)
     }
 }

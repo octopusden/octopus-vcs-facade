@@ -3,6 +3,7 @@ package org.octopusden.octopus.vcsfacade.service
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class RootCommitWalkTest {
@@ -113,5 +114,34 @@ class RootCommitWalkTest {
     fun `history that ends before the parent is found is an error, not a root`() {
         val history = listOf(commit("c", "b"), commit("b", "missing"))
         assertThrows(IllegalStateException::class.java) { RootCommitWalk.find(sequenceOf(history)) }
+    }
+
+    @Test
+    fun `a root on the last allowed page is found and no further page is read`() {
+        val pages = Pages(
+            listOf(
+                listOf(commit("c", "b")),
+                listOf(commit("b", "a")),
+                listOf(commit("a")),
+                listOf(commit("zzz")),
+            ),
+        )
+        assertEquals("a", RootCommitWalk.find(pages.asSequence(), maxPages = 3)?.id)
+        assertEquals(listOf(0, 1, 2), pages.requested)
+    }
+
+    @Test
+    fun `a root one page above the cap is an error naming the limit`() {
+        val pages = Pages(
+            listOf(
+                listOf(commit("d", "c")),
+                listOf(commit("c", "b")),
+                listOf(commit("b", "a")),
+                listOf(commit("a")),
+            ),
+        )
+        val e = assertThrows(HistoryTooLongException::class.java) { RootCommitWalk.find(pages.asSequence(), maxPages = 3) }
+        assertTrue(e.message!!.contains("3 pages"), "message: ${e.message}")
+        assertEquals(listOf(0, 1, 2), pages.requested)
     }
 }

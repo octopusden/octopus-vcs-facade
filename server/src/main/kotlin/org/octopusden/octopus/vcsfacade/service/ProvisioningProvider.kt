@@ -6,9 +6,15 @@ import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
  * What a create needs from a VCS; a fake stands in for it in the decision tests.
  */
 interface ProvisioningProvider {
+    /**
+     * @param rootMarkerFor when not `null` and the repository description is not exactly equal to it, a history
+     *   longer than the root walk reads does not fail the read: `rootCommitMarker` is `null` and `hasCommits` is
+     *   `true`. `null`, or a description equal to it, fails the read then.
+     */
     fun getRepositoryState(
         group: String,
         repository: String,
+        rootMarkerFor: String? = null,
     ): RepositoryState
 
     /**
@@ -42,7 +48,8 @@ class VcsServiceProvisioningProvider(
     override fun getRepositoryState(
         group: String,
         repository: String,
-    ) = service.getRepositoryState(group, repository)
+        rootMarkerFor: String?,
+    ) = service.getRepositoryState(group, repository, rootMarkerFor)
 
     override fun createRepository(
         group: String,

@@ -75,7 +75,9 @@ other failure to read it SHALL be an error status, never `exists: false`.
 VCS reports the repository or its group missing. Otherwise it SHALL answer `200` with `status`
 `PRESENT`, the repository description as `marker`, `defaultBranch`, `hasCommits`, and the
 `Provisioning-Marker` trailer of the default branch's root commit as `rootCommitMarker` (null
-when there is none). Any other failure to read SHALL be an error status, never `MISSING`.
+when there is none). Any other failure to read SHALL be an error status, never `MISSING`; this
+includes a default branch history longer than 100 pages of the provider's page size, whose root
+commit is not looked for further.
 
 #### Scenario: Repository made by an earlier create
 
@@ -195,6 +197,13 @@ branch, or delete a repository.
   or another one
 - **THEN** the answer is `409 REPOSITORY_EXISTS`, nothing is written, and the body carries
   `rootCommitMarker`
+
+#### Scenario: History longer than the cap under another description
+
+- **WHEN** the description is empty or another one and the default branch history is longer than
+  100 pages
+- **THEN** the answer is `409 REPOSITORY_EXISTS` with `rootCommitMarker` null, and nothing is
+  written
 
 #### Scenario: Empty repository on another default branch
 

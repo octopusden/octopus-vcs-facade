@@ -107,7 +107,8 @@ class ProvisioningController(
             "otherwise PRESENT with the description (marker), default branch, whether it has commits and the " +
             "Provisioning-Marker trailer of the root commit. On Bitbucket a repository whose default branch has no " +
             "commits while other branches exist (a push to another branch of an empty repository) answers PRESENT with " +
-            "hasCommits true and no root marker or default branch. A failure to read is an error status, never MISSING. " +
+            "hasCommits true and no root marker or default branch. A failure to read is an error status, never MISSING; " +
+            "so is a default branch history longer than 100 pages of the provider's page size. " +
             "Requires the CREATE_REPOSITORIES permission.",
         security = [SecurityRequirement(name = BEARER_AUTH)],
     )
@@ -223,7 +224,9 @@ class ProvisioningController(
             responseCode = "409",
             description = "REPOSITORY_EXISTS: the repository exists with another description (also found after a rejected push); " +
                 "REPOSITORY_CONFLICT: it carries the marker but holds other content, or another default branch, or the " +
-                "repository is gone after a rejected push. The body carries repositoryState",
+                "repository is gone after a rejected push. The body carries repositoryState; " +
+                "its rootCommitMarker is null when the root commit has no trailer or the root is unknown, and with " +
+                "REPOSITORY_EXISTS also when the default branch history is longer than the 100-page cap",
             content = [
                 Content(
                     schema = Schema(implementation = ErrorResponse::class),
