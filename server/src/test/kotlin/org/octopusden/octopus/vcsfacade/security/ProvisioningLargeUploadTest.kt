@@ -69,21 +69,21 @@ class ProvisioningLargeUploadTest : RealTomcatProvisioningTest() {
 
     @Test
     fun `a large upload without the permission is answered 403 FORBIDDEN`() {
-        val (status, body) = promptly { post("stranger", ALLOWED_URL) }
+        val (status, body) = promptly { post("stranger", CREDENTIAL_URL) }
         assertEquals(403, status, body)
         assertTrue(body.contains("\"errorCode\":\"FORBIDDEN\""), body)
     }
 
     @Test
-    fun `a large upload for a group outside the allow-list is answered 403 TARGET_NOT_ALLOWED`() {
-        val (status, body) = promptly { post("provisioner", OTHER_URL) }
+    fun `a large upload to a service without a provisioning credential is answered 403 TARGET_NOT_ALLOWED`() {
+        val (status, body) = promptly { post("provisioner", NO_CREDENTIAL_URL) }
         assertEquals(403, status, body)
         assertTrue(body.contains("\"errorCode\":\"TARGET_NOT_ALLOWED\""), body)
     }
 
     @Test
     fun `a large upload over the limit is answered 413 INVALID_CONTENT`() {
-        val (status, body) = promptly { post("provisioner", ALLOWED_URL) }
+        val (status, body) = promptly { post("provisioner", CREDENTIAL_URL) }
         assertEquals(413, status, body)
         assertTrue(body.contains("\"errorCode\":\"INVALID_CONTENT\""), body)
     }
@@ -92,9 +92,11 @@ class ProvisioningLargeUploadTest : RealTomcatProvisioningTest() {
     fun `the client gets the typed exception for each of them, without retrying`() {
         stubAuthAndService()
         promptly {
-            assertThrows<ForbiddenException> { client("stranger").createRepository(ALLOWED_URL, "m-1", "main", null, content) }
-            assertThrows<TargetNotAllowedException> { client("provisioner").createRepository(OTHER_URL, "m-1", "main", null, content) }
-            assertThrows<InvalidContentException> { client("provisioner").createRepository(ALLOWED_URL, "m-1", "main", null, content) }
+            assertThrows<ForbiddenException> { client("stranger").createRepository(CREDENTIAL_URL, "m-1", "main", null, content) }
+            assertThrows<TargetNotAllowedException> {
+                client("provisioner").createRepository(NO_CREDENTIAL_URL, "m-1", "main", null, content)
+            }
+            assertThrows<InvalidContentException> { client("provisioner").createRepository(CREDENTIAL_URL, "m-1", "main", null, content) }
         }
     }
 
