@@ -38,7 +38,7 @@ class ProvisioningUploadLimitTest : RealTomcatProvisioningTest() {
         token: String? = "provisioner",
         content: ByteArray = ByteArray(fileSize) { 'a'.code.toByte() },
         filename: String? = "content.zip",
-        sshUrl: String? = ALLOWED_URL,
+        sshUrl: String? = CREDENTIAL_URL,
         resetService: Boolean = true,
     ): HttpResponse<String> {
         stubAuthAndService(resetService)
@@ -89,8 +89,8 @@ class ProvisioningUploadLimitTest : RealTomcatProvisioningTest() {
     }
 
     @Test
-    fun `an over-limit upload for a group outside the allow-list answers 403 TARGET_NOT_ALLOWED, not 413`() {
-        assertAnswer(upload(fileSize = TOO_LARGE, sshUrl = OTHER_URL), 403, "TARGET_NOT_ALLOWED")
+    fun `an over-limit upload to a service without a provisioning credential answers 403 TARGET_NOT_ALLOWED, not 413`() {
+        assertAnswer(upload(fileSize = TOO_LARGE, sshUrl = NO_CREDENTIAL_URL), 403, "TARGET_NOT_ALLOWED")
     }
 
     @Test

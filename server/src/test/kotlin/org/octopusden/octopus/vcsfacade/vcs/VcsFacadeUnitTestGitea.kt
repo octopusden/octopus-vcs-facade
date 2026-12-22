@@ -38,7 +38,6 @@ class VcsFacadeUnitTestGitea :
                 provisioning = VcsProperties.Service.Provisioning(
                     username = GITEA_USER,
                     password = GITEA_PASSWORD,
-                    allowedGroups = setOf(GROUP),
                 ),
             ),
         )

@@ -232,7 +232,7 @@ in the zip is reported before a chain problem. Nothing is
 created. Unix modes are read with a zip library that exposes them (Apache Commons Compress), so
 executable bits survive. Symlinks inside the root are kept as symlinks (`120000`).
 
-### D7. Security, credentials and allow-list
+### D7. Security, credentials and target check
 
 - **`octopus-security-common`** (octopus-cloud-commons 2.0.21, built on the same Spring Boot
   3.2.2), wired as the components registry does:
@@ -261,13 +261,29 @@ executable bits survive. Symlinks inside the root are kept as symlinks (`120000`
   without it Spring Boot's default chain would put basic auth on every endpoint. Disabled, no
   `auth-server.*` settings are needed.
 - No token → `401`; a token without the permission → `403`. For the create both are settled in the security
-  chain, and the allow-list in an interceptor that reads `sshUrl` from the query string, all before the multipart
+  chain, and the target check in an interceptor that reads `sshUrl` from the query string, all before the multipart
   body is parsed, so an oversized upload from an unauthorised caller or for a forbidden target answers `403`, not `413`.
-- Per VCS service, under `vcs-facade.vcs.services[].provisioning`:
-  - a credential (`token`, or `username` and `password`) used only for creating and pushing;
-  - `allowed-groups`: the Bitbucket project keys or Gitea organisations provisioning may touch.
-- A target outside the allow-list → `403 TARGET_NOT_ALLOWED`, on all three endpoints. A VCS with
-  no provisioning credential → `403 TARGET_NOT_ALLOWED` too: provisioning is not configured there.
+- Per VCS service, under `vcs-facade.vcs.services[].provisioning`: a credential (`token`, or
+  `username` and `password`) used only for creating and pushing.
+- A VCS service with no provisioning credential → `403 TARGET_NOT_ALLOWED`, on all three
+  endpoints: provisioning is not configured there. Any project or organisation of a service with
+  a credential is accepted, as long as its name is plain.
+- **The group's shape is checked instead.** The SSH URL parser takes everything between the host
+  and the repository name as the group, and the provider clients put it into their URLs as it is,
+  so `ssh://git@host/../user/repo.git` would reach `/api/v1/orgs/../user/repos` with the
+  provisioning credential. The resolver therefore requires the lowercased group to match
+  `[a-z0-9][a-z0-9._-]*` before the credential check, and answers `400 INVALID_REQUEST` otherwise.
+  One pattern covers both providers: it refuses several segments, `.` and `..`, percent escapes and
+  Bitbucket personal projects (`~user`). Only provisioning does this; the parser and the existing
+  endpoints are unchanged. The rights of the provisioning account are now the main limit on what
+  provisioning can reach, so it gets only the rights it needs, not system admin.
+- **No allow-list, for now.** An earlier version listed the projects and organisations
+  provisioning may touch (`allowed-groups`). It is removed: provisioning has to reach almost every
+  project on the Bitbucket, so a list would mean hundreds of keys that go stale whenever a project
+  is added. What remains is the `CREATE_REPOSITORIES` permission, the checks of the provisioning
+  service itself, and the rights of the provisioning account. This departs from the per-environment
+  allow-list of ADR-025. The list may come back once there is a way to say "almost all": a
+  wildcard, key prefixes or a deny-list. A leftover `allowed-groups` key is ignored.
 - `vcs-facade.provisioning.enabled=false` by default; the controllers and the chain are created
   only when it is `true`.
 
@@ -282,7 +298,8 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 | Bad marker, missing `branch` | 400 | `INVALID_REQUEST` |
 | Zip check failed | 400 | `INVALID_CONTENT` |
 | Upload over the limit | 413 | `INVALID_CONTENT` |
-| Outside the allow-list / VCS not configured | 403 | `TARGET_NOT_ALLOWED` |
+| VCS service without a provisioning credential | 403 | `TARGET_NOT_ALLOWED` |
+| Project or organisation not a plain key or name | 400 | `INVALID_REQUEST` |
 | Project or organisation missing on create | 400 | `INVALID_REQUEST` |
 | Push target lookup failed, clone URL does not match `http-url`, provider create call failed | 500 | `OTHER` |
 | Not ours | 409 | `REPOSITORY_EXISTS` |
@@ -306,7 +323,7 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 - Both providers: create with and without content, repeat after success, repeat after a lost
   push (simulated by creating the marked empty repository first), conflict on a foreign
   repository, conflict on foreign content, the description stored by the create call, executable
-  bits kept, zip rejections, allow-list and permission rejections, and disabled-by-default.
+  bits kept, zip rejections, missing-credential and permission rejections, and disabled-by-default.
 
 ## Risks / Trade-offs
 

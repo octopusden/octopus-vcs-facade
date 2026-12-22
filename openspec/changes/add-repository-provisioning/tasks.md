@@ -2,7 +2,7 @@
 
 The change is delivered in three pull requests, each with its own unit and functional tests:
 
-1. **Security and reads**: settings, security, allow-list, group check, repository state.
+1. **Security and reads**: settings, security, target check, group check, repository state.
 2. **Request and zip checks**: the create endpoint validates its request and content, then
    answers `501` until the next pull request.
 3. **Create**: the decision table, the commit and the push.
@@ -21,7 +21,7 @@ The change is archived after the third pull request is merged.
       unchanged.
 - [x] 1.2 Both `ft` profiles (`bitbucket` and `gitea`) still pass unchanged after the move.
 - [x] 1.3 `ProvisioningProperties` (`vcs-facade.provisioning.enabled`) and per-service
-      `provisioning` (`token` or `username`/`password`, `allowed-groups`). Test: binding, default
+      `provisioning` (`token` or `username`/`password`). Test: binding, default
       `enabled=false`, a service without `provisioning` still binds.
 
 ## 2. Contract in `common` and `client`
@@ -51,10 +51,10 @@ The change is archived after the third pull request is merged.
 - [x] 3.4 A chain matching no request for the disabled case, so Spring Boot's default security never
       applies.
 
-## 4. Allow-list and credentials
+## 4. Target check and credentials
 
-- [x] 4.1 Failing tests: a group outside `allowed-groups` → `403 TARGET_NOT_ALLOWED` on both read
-      endpoints with no VCS call; a VCS without a provisioning credential → the same.
+- [x] 4.1 Failing tests: a VCS without a provisioning credential → `403 TARGET_NOT_ALLOWED` on both read
+      endpoints with no VCS call.
 - [x] 4.2 Build a provisioning Bitbucket/Gitea client per service from the provisioning
       credential; the existing clients are untouched.
 
@@ -76,14 +76,14 @@ The change is archived after the third pull request is merged.
 
 - [x] 7.1 ft environment (Docker and OKD): a WireMock stub auth server serving OIDC discovery, a
       JWKS for a test RSA key, and userinfo per token; the server runs with provisioning enabled,
-      provisioning credentials, an allow-list and `auth-server.*` pointing at the stub; the
+      provisioning credentials and `auth-server.*` pointing at the stub; the
       suite signs one token with the permission and one without.
 - [x] 7.2 Group check and state against real providers, including missing ones.
-- [x] 7.3 Allow-list, `401` and `403` checks; existing endpoints still open.
+- [x] 7.3 Target check, `401` and `403` checks; existing endpoints still open.
 
 ## 8. Docs
 
-- [x] 8.1 README: provisioning settings, permission and allow-list.
+- [x] 8.1 README: provisioning settings, permission and target check.
 - [x] 8.2 OpenAPI annotations on the two read endpoints, with every status and error code.
 
 # Pull request 2: request and zip checks
@@ -94,7 +94,7 @@ The change is archived after the third pull request is merged.
       50 MB); Spring multipart limits follow it.
 - [x] 9.2 Error code `INVALID_CONTENT` with its exception; `VcsFacadeClient.createRepository`
       (multipart, the zip as a file part). Test against a mock server: path, query, parts.
-- [x] 9.3 `POST /rest/api/2/repository` behind the same security and allow-list (added to the
+- [x] 9.3 `POST /rest/api/2/repository` behind the same security and target check (added to the
       chain's matcher and exempted from CSRF with `ignoringRequestMatchers`); after the checks
       below it answers `501` until pull request 3.
 
@@ -162,3 +162,18 @@ The change is archived after the third pull request is merged.
 
 - [x] 17.1 README: the create decision table.
 - [x] 17.2 OpenAPI annotations on the create endpoint, with every status and error code.
+
+# Follow-up: allow-list removed
+
+## 18. Remove the allow-list
+
+- [x] 18.1 Drop `allowed-groups`; a target passes when its VCS service has a provisioning
+      credential, otherwise `403 TARGET_NOT_ALLOWED`. A leftover `allowed-groups` key is ignored.
+- [x] 18.2 Tests: any group passes with a credential; no credential, also for large uploads,
+      still answers `403` before the multipart is parsed; one functional test creates in a
+      second group.
+- [x] 18.3 The resolver requires the group to match `[a-z0-9][a-z0-9._-]*` before the credential
+      check, else `400 INVALID_REQUEST` (several segments, `.`/`..`, percent escapes, Bitbucket
+      personal projects). Tests: resolver cases, one HTTP test on both reads and the create.
+- [x] 18.4 README, design and spec follow, including the advice to give the provisioning
+      account only the rights it needs.

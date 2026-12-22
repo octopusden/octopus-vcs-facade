@@ -23,8 +23,9 @@ class ProvisioningTargetResolver(
     private val vcsManager: VcsManager,
 ) {
     /**
-     * @throws InvalidRequestException when no configured VCS service supports [sshUrl], which then cannot be parsed either
-     * @throws TargetNotAllowedException when the service has no provisioning credential or the group is not in its allow-list
+     * @throws InvalidRequestException when no configured VCS service supports [sshUrl], which then cannot be parsed either,
+     * or when its group is not a plain project key or organisation name
+     * @throws TargetNotAllowedException when the service has no provisioning credential
      */
     fun resolve(sshUrl: String): ProvisioningTarget {
         // `getVcsServiceForSshUrl` signals an unsupported url with `IllegalStateException`; only that call is translated.
@@ -34,9 +35,26 @@ class ProvisioningTargetResolver(
             throw InvalidRequestException("No configured VCS service supports '$sshUrl'").apply { initCause(e) }
         }
         val (group, repository) = service.parse(sshUrl)
-        if (!service.isProvisioningAllowed(group)) {
-            throw TargetNotAllowedException("Provisioning is not allowed for '$group' on VCS service '${service.id}'")
+        requirePlainGroup(group, sshUrl)
+        if (!service.hasProvisioningCredential()) {
+            throw TargetNotAllowedException("Provisioning is not allowed on VCS service '${service.id}': it has no provisioning credential")
         }
         return ProvisioningTarget(service, group, repository)
+    }
+
+    // The group goes into the provider's URLs as it is and is not a list entry any more, so its shape is the check:
+    // no several segments, `.` or `..`, percent escapes, nor a Bitbucket personal project (`~user`).
+    private fun requirePlainGroup(
+        group: String,
+        sshUrl: String,
+    ) {
+        if (!GROUP_PATTERN.matches(group)) {
+            throw InvalidRequestException("The group '$group' of '$sshUrl' is not a project key or organisation name")
+        }
+    }
+
+    private companion object {
+        // [VcsService.parse] has lowercased the group already.
+        val GROUP_PATTERN = "[a-z0-9][a-z0-9._-]*".toRegex()
     }
 }

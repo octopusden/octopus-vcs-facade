@@ -25,9 +25,9 @@ class ProvisioningClientConstructionTest {
 
     @Test
     fun `no provisioning client without a credential`() {
-        val onlyGroups = Provisioning(allowedGroups = setOf("g"))
-        assertNull(gitea(onlyGroups).provisioningClient)
-        assertNull(bitbucket(onlyGroups).provisioningClient)
+        val noCredential = Provisioning()
+        assertNull(gitea(noCredential).provisioningClient)
+        assertNull(bitbucket(noCredential).provisioningClient)
         val halfBasic = Provisioning(username = "u")
         assertNull(gitea(halfBasic).provisioningClient)
         assertNull(bitbucket(halfBasic).provisioningClient)

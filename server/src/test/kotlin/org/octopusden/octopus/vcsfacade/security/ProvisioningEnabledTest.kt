@@ -74,6 +74,8 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     @MockBean
     private lateinit var creator: RepositoryCreator
 
+    private val noCredentialClient = mock(GiteaClient::class.java)
+
     private val provisioningPaths = listOf("/rest/api/2/groups", "/rest/api/2/repository/state")
 
     private val provisioner = jwt().authorities(SimpleGrantedAuthority("ROLE_PROVISIONER"))
@@ -129,13 +131,14 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     }
 
     @Test
-    fun `create for a group outside the allow-list answers 403 TARGET_NOT_ALLOWED and calls no VCS`() {
-        val client = serveAllowedGroup()
-        create(provisioner, "ssh://git@gitea.example.org/other/repo.git")
+    fun `create on a service without a provisioning credential answers 403 TARGET_NOT_ALLOWED and calls no VCS`() {
+        val client = serveWithCredential()
+        create(provisioner, NO_CREDENTIAL_URL)
             .andExpect(status().isForbidden)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
         verifyNoInteractions(client)
+        verifyNoInteractions(noCredentialClient)
         verifyNoInteractions(creator)
     }
 
@@ -146,7 +149,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     private fun createWithoutContent() =
         mockMvc.perform(
             multipart("/rest/api/2/repository")
-                .queryParam("sshUrl", ALLOWED_URL)
+                .queryParam("sshUrl", CREDENTIAL_URL)
                 .param("marker", "m-1")
                 .param("branch", "main")
                 .accept(MediaType.APPLICATION_JSON)
@@ -155,7 +158,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create answers 201 with the result when the repository was created`() {
-        serveAllowedGroup()
+        serveWithCredential()
         stubCreator(CreateRepositoryResult(true, presentState))
         createWithZip(TestZips.zip { file("a.txt") })
             .andExpect(status().isCreated)
@@ -169,7 +172,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create answers 200 with the result when the repository was already provisioned`() {
-        serveAllowedGroup()
+        serveWithCredential()
         stubCreator(CreateRepositoryResult(false, presentState))
         createWithZip(TestZips.zip { file("a.txt") })
             .andExpect(status().isOk)
@@ -180,7 +183,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create answers 409 REPOSITORY_EXISTS with the repository state`() {
-        serveAllowedGroup()
+        serveWithCredential()
         val state = RepositoryState(RepositoryStatus.PRESENT, "other", "main")
         `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryExistsException("exists", state))
         createWithZip(TestZips.zip { file("a.txt") })
@@ -195,7 +198,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create answers 409 REPOSITORY_CONFLICT with the repository state`() {
-        serveAllowedGroup()
+        serveWithCredential()
         val state = RepositoryState(RepositoryStatus.PRESENT, "m-1", "develop", hasCommits = true)
         `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryConflictException("conflict", state))
         createWithZip(TestZips.zip { file("a.txt") })
@@ -208,7 +211,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create answers 502 REPOSITORY_EMPTY when the content could not be pushed`() {
-        serveAllowedGroup()
+        serveWithCredential()
         `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenThrow(RepositoryEmptyException("push failed"))
         createWithZip(TestZips.zip { file("a.txt") })
             .andExpect(status().isBadGateway)
@@ -219,7 +222,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create hands the target, the checked request and the zip to the creator`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         var provider: ProvisioningProvider? = null
         var target: Pair<String, String>? = null
         var request: CreateRequest? = null
@@ -234,7 +237,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             .perform(
                 multipart("/rest/api/2/repository")
                     .file(MockMultipartFile("content", "content.zip", "application/zip", zip))
-                    .queryParam("sshUrl", ALLOWED_URL)
+                    .queryParam("sshUrl", CREDENTIAL_URL)
                     .param("marker", "m-1")
                     .param("branch", "develop")
                     .param("commitMessage", "first")
@@ -262,7 +265,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create without any content part hands no content to the creator`() {
-        serveAllowedGroup()
+        serveWithCredential()
         var request: CreateRequest? = null
         `when`(creator.create(anyValue(), anyString(), anyString(), anyValue())).thenAnswer {
             request = it.getArgument(3)
@@ -277,9 +280,9 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create with an invalid marker or a missing branch answers 400 INVALID_REQUEST and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         listOf("m 1\nx" to "main", " m-1" to "main", "m".repeat(256) to "main", "m-1" to null, "m-1" to " ", null to "main").forEach {
-            create(provisioner, ALLOWED_URL, it.first, it.second)
+            create(provisioner, CREDENTIAL_URL, it.first, it.second)
                 .andExpect(status().isBadRequest)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
@@ -290,11 +293,11 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create with a JSON body answers 415 OTHER and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         mockMvc
             .perform(
                 post("/rest/api/2/repository")
-                    .queryParam("sshUrl", ALLOWED_URL)
+                    .queryParam("sshUrl", CREDENTIAL_URL)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"marker":"m-1","branch":"main"}""")
                     .accept(MediaType.APPLICATION_JSON)
@@ -308,11 +311,11 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create without a Content-Type answers 415 OTHER and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         mockMvc
             .perform(
                 post("/rest/api/2/repository")
-                    .queryParam("sshUrl", ALLOWED_URL)
+                    .queryParam("sshUrl", CREDENTIAL_URL)
                     .accept(MediaType.APPLICATION_JSON)
                     .with(provisioner),
             ).andExpect(status().isUnsupportedMediaType)
@@ -324,12 +327,12 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     fun `the permission is checked before the media type`() {
         // The chain answers before any handler is chosen, so a caller who may not create never learns about the media type.
         mockMvc
-            .perform(post("/rest/api/2/repository").queryParam("sshUrl", ALLOWED_URL).contentType(MediaType.APPLICATION_JSON))
+            .perform(post("/rest/api/2/repository").queryParam("sshUrl", CREDENTIAL_URL).contentType(MediaType.APPLICATION_JSON))
             .andExpect(status().isUnauthorized)
         mockMvc
             .perform(
                 post("/rest/api/2/repository")
-                    .queryParam("sshUrl", ALLOWED_URL)
+                    .queryParam("sshUrl", CREDENTIAL_URL)
                     .contentType(MediaType.APPLICATION_JSON)
                     .with(stranger),
             ).andExpect(status().isForbidden)
@@ -337,9 +340,9 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create with an invalid branch name answers 400 INVALID_REQUEST and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         listOf("a..b", "a b", "a~b", "/a", "a.lock").forEach {
-            create(provisioner, ALLOWED_URL, branch = it)
+            create(provisioner, CREDENTIAL_URL, branch = it)
                 .andExpect(status().isBadRequest)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
@@ -350,7 +353,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     private fun createWithZip(
         zip: ByteArray,
-        sshUrl: String = ALLOWED_URL,
+        sshUrl: String = CREDENTIAL_URL,
         marker: String = "m-1",
     ) = mockMvc.perform(
         multipart("/rest/api/2/repository")
@@ -364,7 +367,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create with an invalid zip answers 400 INVALID_CONTENT naming the entry and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         createWithZip(TestZips.zip { file("ok.txt").file("a/.git/HEAD") })
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -379,11 +382,11 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `create with a content part that is not a file answers 400 INVALID_CONTENT and calls no VCS`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         mockMvc
             .perform(
                 multipart("/rest/api/2/repository")
-                    .queryParam("sshUrl", ALLOWED_URL)
+                    .queryParam("sshUrl", CREDENTIAL_URL)
                     .param("marker", "m-1")
                     .param("branch", "main")
                     .param("content", "not a file")
@@ -396,21 +399,21 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     }
 
     @Test
-    fun `the request is checked before the zip, the allow-list before both`() {
-        serveAllowedGroup()
+    fun `the request is checked before the zip, the target before both`() {
+        serveWithCredential()
         val badZip = TestZips.zip { file("../x") }
         createWithZip(badZip, marker = " bad")
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
-        createWithZip(badZip, sshUrl = "ssh://git@gitea.example.org/other/repo.git", marker = " bad")
+        createWithZip(badZip, sshUrl = NO_CREDENTIAL_URL, marker = " bad")
             .andExpect(status().isForbidden)
             .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
     }
 
     @Test
-    fun `the allow-list is checked before the request`() {
-        serveAllowedGroup()
-        create(provisioner, "ssh://git@gitea.example.org/other/repo.git", marker = " bad", branch = null)
+    fun `the target is checked before the request`() {
+        serveWithCredential()
+        create(provisioner, NO_CREDENTIAL_URL, marker = " bad", branch = null)
             .andExpect(status().isForbidden)
             .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
     }
@@ -476,7 +479,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the state read answers PRESENT with its fields`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         `when`(client.getRepository("team-a", "repo")).thenReturn(
             GiteaRepository(
                 id = 1,
@@ -488,7 +491,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
                 empty = true,
             ),
         )
-        call("/rest/api/2/repository/state", provisioner, ALLOWED_URL)
+        call("/rest/api/2/repository/state", provisioner, CREDENTIAL_URL)
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.status").value("PRESENT"))
@@ -500,9 +503,9 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the state read answers MISSING when the provider does not find the repository`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         `when`(client.getRepository("team-a", "repo")).thenThrow(GiteaNotFoundException("no such repository"))
-        call("/rest/api/2/repository/state", provisioner, ALLOWED_URL)
+        call("/rest/api/2/repository/state", provisioner, CREDENTIAL_URL)
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.status").value("MISSING"))
             .andExpect(jsonPath("$.hasCommits").value(false))
@@ -510,9 +513,9 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the state read answers 500 OTHER and no status when the provider fails`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         `when`(client.getRepository("team-a", "repo")).thenThrow(IllegalStateException("provider down"))
-        call("/rest/api/2/repository/state", provisioner, ALLOWED_URL)
+        call("/rest/api/2/repository/state", provisioner, CREDENTIAL_URL)
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.errorCode").value("OTHER"))
             .andExpect(jsonPath("$.status").doesNotExist())
@@ -520,7 +523,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the state read answers 500 OTHER and not MISSING when the history disappears after the repository was found`() {
-        val client = serveAllowedGroup()
+        val client = serveWithCredential()
         `when`(client.getRepository("team-a", "repo")).thenReturn(
             GiteaRepository(
                 id = 1,
@@ -533,7 +536,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
             ),
         )
         `when`(client.getCommits(anyString(), anyString(), anyMap())).thenThrow(GiteaNotFoundException("gone"))
-        call("/rest/api/2/repository/state", provisioner, ALLOWED_URL)
+        call("/rest/api/2/repository/state", provisioner, CREDENTIAL_URL)
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.errorCode").value("OTHER"))
             .andExpect(jsonPath("$.status").doesNotExist())
@@ -541,8 +544,8 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the group check answers exists true for a group the provider finds`() {
-        serveAllowedGroup().also { `when`(it.getOrganization("team-a")).thenReturn(mock(GiteaOrganization::class.java)) }
-        call("/rest/api/2/groups", provisioner, ALLOWED_URL)
+        serveWithCredential().also { `when`(it.getOrganization("team-a")).thenReturn(mock(GiteaOrganization::class.java)) }
+        call("/rest/api/2/groups", provisioner, CREDENTIAL_URL)
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.exists").value(true))
@@ -550,44 +553,69 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the group check answers exists false when the provider does not find the group`() {
-        serveAllowedGroup().also { `when`(it.getOrganization("team-a")).thenThrow(GiteaNotFoundException("no such organisation")) }
-        call("/rest/api/2/groups", provisioner, ALLOWED_URL)
+        serveWithCredential().also { `when`(it.getOrganization("team-a")).thenThrow(GiteaNotFoundException("no such organisation")) }
+        call("/rest/api/2/groups", provisioner, CREDENTIAL_URL)
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.exists").value(false))
     }
 
     @Test
     fun `the group check answers 500 and never exists false when the provider fails`() {
-        serveAllowedGroup().also { `when`(it.getOrganization("team-a")).thenThrow(IllegalStateException("provider down")) }
-        call("/rest/api/2/groups", provisioner, ALLOWED_URL)
+        serveWithCredential().also { `when`(it.getOrganization("team-a")).thenThrow(IllegalStateException("provider down")) }
+        call("/rest/api/2/groups", provisioner, CREDENTIAL_URL)
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.errorCode").value("OTHER"))
             .andExpect(jsonPath("$.exists").doesNotExist())
     }
 
     @Test
-    fun `a group outside the allow-list answers 403 TARGET_NOT_ALLOWED on both reads and calls no VCS`() {
-        val client = serveAllowedGroup()
+    fun `a VCS without a provisioning credential answers 403 TARGET_NOT_ALLOWED on both reads and calls no VCS`() {
+        val client = serveWithCredential()
         provisioningPaths.forEach { path ->
-            call(path, provisioner, "ssh://git@gitea.example.org/other/repo.git")
+            call(path, provisioner, NO_CREDENTIAL_URL)
                 .andExpect(status().isForbidden)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
         }
         verifyNoInteractions(client)
+        verifyNoInteractions(noCredentialClient)
     }
 
     @Test
-    fun `a VCS without a provisioning credential answers 403 TARGET_NOT_ALLOWED on both reads and calls no VCS`() {
-        val client = mock(GiteaClient::class.java)
-        val service = GiteaService(serviceProperties(VcsServiceType.GITEA, null), client)
-        `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
-        provisioningPaths.forEach { path ->
-            call(path, provisioner, ALLOWED_URL)
-                .andExpect(status().isForbidden)
-                .andExpect(jsonPath("$.errorCode").value("TARGET_NOT_ALLOWED"))
+    fun `any group passes the target check on both reads when the service has a credential`() {
+        val client = serveWithCredential()
+        `when`(client.getOrganization("other")).thenReturn(mock(GiteaOrganization::class.java))
+        call("/rest/api/2/groups", provisioner, OTHER_GROUP_URL)
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.exists").value(true))
+        `when`(client.getRepository("other", "repo")).thenThrow(GiteaNotFoundException("no such repository"))
+        call("/rest/api/2/repository/state", provisioner, OTHER_GROUP_URL)
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("MISSING"))
+        verify(client).getOrganization("other")
+        verify(client).getRepository("other", "repo")
+    }
+
+    @Test
+    fun `a malformed group answers 400 INVALID_REQUEST on both reads and the create and calls no VCS`() {
+        val client = serveWithCredential()
+        listOf(
+            "ssh://git@gitea.example.org/../user/repo.git",
+            "ssh://git@gitea.example.org/%2e%2e/repo.git",
+            "ssh://git@gitea.example.org/~jdoe/repo.git",
+        ).forEach { sshUrl ->
+            provisioningPaths.forEach { path ->
+                call(path, provisioner, sshUrl)
+                    .andExpect(status().isBadRequest)
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+            }
+            create(provisioner, sshUrl)
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
         }
         verifyNoInteractions(client)
+        verifyNoInteractions(noCredentialClient)
+        verifyNoInteractions(creator)
     }
 
     @Test
@@ -614,25 +642,34 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
 
     @Test
     fun `the permission is checked before the target`() {
-        serveAllowedGroup()
-        call("/rest/api/2/groups", stranger, "ssh://git@gitea.example.org/other/repo.git")
+        serveWithCredential()
+        call("/rest/api/2/groups", stranger, NO_CREDENTIAL_URL)
             .andExpect(status().isForbidden)
             .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"))
     }
 
     /**
-     * Serves a Gitea service that allows `team-a`; the returned mock is its provisioning client.
+     * Serves a Gitea service with a provisioning credential for any sshUrl, except [NO_CREDENTIAL_URL], which a second
+     * service without one answers; the returned mock is the first service's client, [noCredentialClient] the second's.
      */
-    private fun serveAllowedGroup(): GiteaClient {
+    private fun serveWithCredential(): GiteaClient {
         val client = mock(GiteaClient::class.java)
-        val provisioning = Provisioning(token = "t", allowedGroups = setOf("team-a"))
+        val provisioning = Provisioning(token = "t")
         val service = GiteaService(serviceProperties(VcsServiceType.GITEA, provisioning), client)
         `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
+        val noCredentialService = GiteaService(
+            serviceProperties(VcsServiceType.GITEA, null, sshUrl = NO_CREDENTIAL_SSH_URL),
+            noCredentialClient,
+        )
+        `when`(vcsManager.getVcsServiceForSshUrl(NO_CREDENTIAL_URL)).thenReturn(noCredentialService)
         return client
     }
 
     companion object {
         private const val SSH_URL = "ssh://git@host/team-a/repo.git"
-        private const val ALLOWED_URL = "ssh://git@gitea.example.org/team-a/repo.git"
+        private const val CREDENTIAL_URL = "ssh://git@gitea.example.org/team-a/repo.git"
+        private const val OTHER_GROUP_URL = "ssh://git@gitea.example.org/other/repo.git"
+        private const val NO_CREDENTIAL_SSH_URL = "ssh://git@nocredential.example.org"
+        private const val NO_CREDENTIAL_URL = "$NO_CREDENTIAL_SSH_URL/team-a/repo.git"
     }
 }

@@ -45,7 +45,7 @@ import org.springframework.web.multipart.MultipartFile
 /**
  * Repository provisioning; exists only when `vcs-facade.provisioning.enabled=true`.
  *
- * Every call first needs the `CREATE_REPOSITORIES` permission, then a target the allow-list accepts.
+ * Every call first needs the `CREATE_REPOSITORIES` permission, then a target on a VCS service that has a provisioning credential.
  */
 @RestController
 @RequestMapping("rest/api/2")
@@ -57,7 +57,8 @@ import org.springframework.web.multipart.MultipartFile
 @ApiResponses(
     ApiResponse(
         responseCode = "400",
-        description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it",
+        description = "INVALID_REQUEST: the sshUrl is missing, no configured VCS service supports it, or its project or " +
+            "organisation is not a plain key or name (several path segments, `.` or `..`, a percent escape, a personal project)",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),
     ApiResponse(
@@ -68,7 +69,7 @@ import org.springframework.web.multipart.MultipartFile
     ApiResponse(
         responseCode = "403",
         description = "FORBIDDEN: the token lacks the CREATE_REPOSITORIES permission; or TARGET_NOT_ALLOWED: " +
-            "the VCS has no provisioning credential or the group is not in its allow-list",
+            "the VCS service has no provisioning credential",
         content = [Content(schema = Schema(implementation = ErrorResponse::class))],
     ),
     ApiResponse(
@@ -128,7 +129,8 @@ class ProvisioningController(
         summary = "Create a repository, optionally with its first content",
         description = "Takes the repository SSH URL as a query parameter and the marker, default branch, optional commit " +
             "message and optional zip `content` as multipart parts. The checks run in this order and stop at the first " +
-            "failure: permission (401, 403), allow-list (403 TARGET_NOT_ALLOWED), request (400 INVALID_REQUEST), content " +
+            "failure: permission (401, 403), target (400 INVALID_REQUEST for a malformed project or organisation, 403 " +
+            "TARGET_NOT_ALLOWED), request (400 INVALID_REQUEST), content " +
             "(400 INVALID_CONTENT, 413), then the create. The create reads the repository and decides from it: a missing " +
             "repository is created with the marker as its description and the branch as its default branch, and the " +
             "content is pushed as one root commit (201); a repository that carries the marker and has no content yet " +
@@ -198,7 +200,9 @@ class ProvisioningController(
         ),
         ApiResponse(
             responseCode = "400",
-            description = "INVALID_REQUEST: the sshUrl is missing or no configured VCS service supports it; the marker is " +
+            description = "INVALID_REQUEST: the sshUrl is missing, no configured VCS service supports it, or its project or " +
+                "organisation is not a plain key or name (several path segments, `.` or `..`, a percent escape, a personal " +
+                "project); the marker is " +
                 "blank, not a single line of printable characters, padded with whitespace or over 255 characters; the " +
                 "branch is missing or not a valid branch name; the project or organisation of the repository does not " +
                 "exist. INVALID_CONTENT: the content is not a plain file part, does not open as a zip, holds no files, " +
@@ -217,7 +221,7 @@ class ProvisioningController(
         ApiResponse(
             responseCode = "403",
             description = "FORBIDDEN: the token lacks the CREATE_REPOSITORIES permission; or TARGET_NOT_ALLOWED: " +
-                "the VCS has no provisioning credential or the group is not in its allow-list",
+                "the VCS service has no provisioning credential",
             content = [Content(schema = Schema(implementation = ErrorResponse::class))],
         ),
         ApiResponse(

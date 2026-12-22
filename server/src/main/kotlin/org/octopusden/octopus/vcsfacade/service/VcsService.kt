@@ -21,11 +21,6 @@ abstract class VcsService(
     val type = vcsServiceProperties.type
     val indexing = vcsServiceProperties.indexing
     private val provisioning = vcsServiceProperties.provisioning?.takeIf { it.hasCredential }
-    private val provisioningAllowedGroups = provisioning
-        ?.allowedGroups
-        .orEmpty()
-        .map { it.lowercase() }
-        .toSet()
     protected val httpUrl = httpUrlOf(vcsServiceProperties)
     protected val sshUrl = vcsServiceProperties.sshUrl.lowercase().trimEnd(':', '/')
     private val sshUrlRegex = "${Regex.escape(
@@ -33,10 +28,9 @@ abstract class VcsService(
     )}[:/]${if (type == VcsServiceType.BITBUCKET) "(?:scm/)?" else ""}((?:[^/]+/)+)([^/]+)\\.git".toRegex()
 
     /**
-     * Whether provisioning may touch [group]: the service has a provisioning credential and lists the group.
-     * [parse] lowercases, so the comparison ignores case (Bitbucket project keys are upper case).
+     * Whether provisioning may touch this service: it has a provisioning credential.
      */
-    fun isProvisioningAllowed(group: String) = provisioning != null && group.lowercase() in provisioningAllowedGroups
+    fun hasProvisioningCredential() = provisioning != null
 
     fun isSupported(sshUrl: String) = sshUrlRegex.matches(sshUrl.lowercase())
 

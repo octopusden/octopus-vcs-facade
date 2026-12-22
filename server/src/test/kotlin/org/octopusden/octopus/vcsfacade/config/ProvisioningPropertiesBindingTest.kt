@@ -61,7 +61,20 @@ class ProvisioningPropertiesBindingTest {
     }
 
     @Test
-    fun `service provisioning binds token and allowed groups`() {
+    fun `service provisioning binds token`() {
+        val service =
+            bindVcs(
+                *minimalService,
+                "vcs-facade.vcs.services[0].provisioning.token" to "write-token",
+            ).services.single()
+        val provisioning = checkNotNull(service.provisioning) { "provisioning block was not bound" }
+        assertEquals("write-token", provisioning.token)
+        assertNull(provisioning.username)
+        assertNull(provisioning.password)
+    }
+
+    @Test
+    fun `a leftover allowed-groups key is ignored and the credential still binds`() {
         val service =
             bindVcs(
                 *minimalService,
@@ -70,9 +83,7 @@ class ProvisioningPropertiesBindingTest {
             ).services.single()
         val provisioning = checkNotNull(service.provisioning) { "provisioning block was not bound" }
         assertEquals("write-token", provisioning.token)
-        assertNull(provisioning.username)
-        assertNull(provisioning.password)
-        assertEquals(setOf("team-a", "team-b"), provisioning.allowedGroups)
+        assertTrue(provisioning.hasCredential)
     }
 
     @Test
@@ -87,7 +98,6 @@ class ProvisioningPropertiesBindingTest {
         assertNull(provisioning.token)
         assertEquals("writer", provisioning.username)
         assertEquals("secret", provisioning.password)
-        assertTrue(provisioning.allowedGroups.isEmpty())
     }
 
     @Test

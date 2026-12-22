@@ -9,11 +9,12 @@ fun serviceProperties(
     type: VcsServiceType,
     provisioning: VcsProperties.Service.Provisioning?,
     httpUrl: String = "http://localhost:1/",
+    sshUrl: String = "ssh://git@${type.name.lowercase()}.example.org",
 ) = VcsProperties.Service(
     id = "test-${type.name.lowercase()}",
     type = type,
     httpUrl = httpUrl,
-    sshUrl = "ssh://git@${type.name.lowercase()}.example.org",
+    sshUrl = sshUrl,
     token = "read-token",
     username = null,
     password = null,

@@ -35,7 +35,7 @@
 **Guard rails**
 - The zip must open, contain no `.git` entry, and have no path that escapes the repository.
   Executable bits are kept. Its size is limited.
-- Each VCS has an allow-list of projects or organisations; targets outside it get `403`.
+- A VCS service without a provisioning credential is not provisioned; its targets get `403`.
 - The new endpoints need a token carrying the `CREATE_REPOSITORIES` permission, mapped from roles
   through `octopus-security.roles` with `octopus-security-common`, as in the components registry.
   Only service accounts are meant to have it. With provisioning enabled, the service needs the

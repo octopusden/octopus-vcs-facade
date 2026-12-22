@@ -28,14 +28,12 @@ data class VcsProperties(
                 ?: throw IllegalStateException("Auth token or username/password must be specified")
 
         /**
-         * What provisioning uses on this VCS: a credential that may create and push, and the groups
-         * (Bitbucket project keys, Gitea organisations) it may touch.
+         * What provisioning uses on this VCS: a credential that may create and push.
          */
         data class Provisioning(
             val token: String? = null,
             val username: String? = null,
             val password: String? = null,
-            val allowedGroups: Set<String> = emptySet(),
         ) {
             val hasCredential get() = token != null || (username != null && password != null)
 

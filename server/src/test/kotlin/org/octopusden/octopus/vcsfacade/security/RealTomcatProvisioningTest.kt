@@ -31,7 +31,8 @@ import java.io.ByteArrayOutputStream
 /**
  * Provisioning on, on a real servlet container, with the auth server and the VCS replaced by mocks: the upload limits
  * and what Tomcat does with a body it does not read are the container's, which MockMvc does not do. The tokens are
- * `provisioner` (has the permission) and `stranger` (has not); `team-a` is the one allowed group.
+ * `provisioner` (has the permission) and `stranger` (has not). [CREDENTIAL_URL] is on a Gitea service with a provisioning credential,
+ * [NO_CREDENTIAL_URL] on one without.
  */
 @ImportAutoConfiguration(
     ServletWebServerFactoryAutoConfiguration::class,
@@ -60,7 +61,7 @@ abstract class RealTomcatProvisioningTest {
     @MockBean
     private lateinit var jwtDecoder: JwtDecoder
 
-    /** Answers the tokens and serves the allowed Gitea group; call before each request. */
+    /** Answers the tokens and serves the two Gitea services; call before each request. */
     protected fun stubAuthAndService(serveService: Boolean = true) {
         doAnswer {
             Jwt
@@ -72,10 +73,17 @@ abstract class RealTomcatProvisioningTest {
         `when`(authServerClient.getUserInfo("provisioner")).thenReturn(UserInfo(listOf("PROVISIONER"), emptyList()))
         `when`(authServerClient.getUserInfo("stranger")).thenReturn(UserInfo(listOf("SOMETHING_ELSE"), emptyList()))
         val service = GiteaService(
-            serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a"))),
+            serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t")),
             mock(GiteaClient::class.java),
         )
-        if (serveService) `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
+        val noCredentialService = GiteaService(
+            serviceProperties(VcsServiceType.GITEA, null, sshUrl = NO_CREDENTIAL_SSH_URL),
+            mock(GiteaClient::class.java),
+        )
+        if (serveService) {
+            `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
+            `when`(vcsManager.getVcsServiceForSshUrl(NO_CREDENTIAL_URL)).thenReturn(noCredentialService)
+        }
     }
 
     /** A multipart body with `marker`, `branch` and `content` (a file part when [filename] is given). */
@@ -98,7 +106,8 @@ abstract class RealTomcatProvisioningTest {
 
     protected companion object {
         const val BOUNDARY = "test-boundary"
-        const val ALLOWED_URL = "ssh://git@gitea.example.org/team-a/repo.git"
-        const val OTHER_URL = "ssh://git@gitea.example.org/other/repo.git"
+        const val NO_CREDENTIAL_SSH_URL = "ssh://git@nocredential.example.org"
+        const val CREDENTIAL_URL = "ssh://git@gitea.example.org/team-a/repo.git"
+        const val NO_CREDENTIAL_URL = "$NO_CREDENTIAL_SSH_URL/team-a/repo.git"
     }
 }

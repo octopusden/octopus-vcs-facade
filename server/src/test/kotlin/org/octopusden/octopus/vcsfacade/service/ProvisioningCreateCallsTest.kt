@@ -173,7 +173,7 @@ class ProvisioningCreateCallsTest {
 
     @Test
     fun `without a provisioning credential nothing is created and there is no push target`() {
-        listOf(Provisioning(allowedGroups = setOf(GROUP)), null).forEach { provisioning ->
+        listOf(Provisioning(), null).forEach { provisioning ->
             listOf(bitbucket(provisioning), gitea(provisioning)).forEach {
                 assertThrows(IllegalStateException::class.java) { it.createRepository(GROUP, REPO, "d", "main") }
                 assertThrows(IllegalStateException::class.java) { it.pushTarget(GROUP, REPO) }
