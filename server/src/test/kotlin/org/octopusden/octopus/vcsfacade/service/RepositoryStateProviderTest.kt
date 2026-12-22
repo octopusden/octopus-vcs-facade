@@ -36,7 +36,7 @@ import org.octopusden.octopus.infrastructure.bitbucket.client.exception.NotFound
 import org.octopusden.octopus.infrastructure.gitea.client.exception.NotFoundException as GiteaNotFoundException
 
 class RepositoryStateProviderTest {
-    private val provisioning = Provisioning(token = "t", allowedGroups = setOf("g"))
+    private val provisioning = Provisioning(token = "t")
 
     private val rootMessage = "Initial content\n\nProvisioning-Marker: m-1"
 

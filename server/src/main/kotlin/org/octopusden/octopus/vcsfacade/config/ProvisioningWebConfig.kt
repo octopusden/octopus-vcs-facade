@@ -26,9 +26,9 @@ class ProvisioningWebConfig(
     }
 
     /**
-     * Resolves `sshUrl` against the allow-list and hands the target to the controller as the request attribute
-     * [TARGET_ATTRIBUTE]. Runs after the security chain (token, permission) and before the argument resolvers, so a
-     * target outside the allow-list answers 403 however large the upload is.
+     * Resolves `sshUrl` to a VCS service with a provisioning credential and hands the target to the controller as
+     * the request attribute [TARGET_ATTRIBUTE]. Runs after the security chain (token, permission) and before the argument resolvers, so a
+     * service without a provisioning credential answers 403 however large the upload is.
      *
      * The `sshUrl` is read from the query string only: `getParameter` would parse the multipart body, and an
      * oversized one would fail there, ahead of this check.

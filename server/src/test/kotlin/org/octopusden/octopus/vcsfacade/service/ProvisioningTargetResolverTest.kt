@@ -24,8 +24,8 @@ class ProvisioningTargetResolverTest {
     ) = createService(type, provisioning).also { `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(it) }
 
     @Test
-    fun `an allowed group resolves to the service, group and repository`() {
-        val service = serve(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a")))
+    fun `a group resolves to the service, group and repository`() {
+        val service = serve(VcsServiceType.GITEA, Provisioning(token = "t"))
         val target = resolver.resolve("ssh://git@gitea.example.org/team-a/repo.git")
         assertSame(service, target.service)
         assertEquals("team-a", target.group)
@@ -33,22 +33,23 @@ class ProvisioningTargetResolverTest {
     }
 
     @Test
-    fun `groups compare without regard to case`() {
-        serve(VcsServiceType.BITBUCKET, Provisioning(token = "t", allowedGroups = setOf("PROJ")))
+    fun `group is lowercased`() {
+        serve(VcsServiceType.BITBUCKET, Provisioning(token = "t"))
         assertEquals("proj", resolver.resolve("ssh://git@bitbucket.example.org/proj/repo.git").group)
         assertEquals("proj", resolver.resolve("ssh://git@bitbucket.example.org/scm/PROJ/repo.git").group)
     }
 
     @Test
-    fun `a group outside the allow-list is refused`() {
-        serve(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a")))
-        assertThrows(TargetNotAllowedException::class.java) { resolver.resolve("ssh://git@gitea.example.org/team-b/repo.git") }
+    fun `any group resolves when the service has a credential`() {
+        serve(VcsServiceType.GITEA, Provisioning(token = "t"))
+        assertEquals("team-a", resolver.resolve("ssh://git@gitea.example.org/team-a/repo.git").group)
+        assertEquals("team-b", resolver.resolve("ssh://git@gitea.example.org/team-b/repo.git").group)
     }
 
     @Test
-    fun `an empty allow-list refuses everything`() {
-        serve(VcsServiceType.GITEA, Provisioning(token = "t"))
-        assertThrows(TargetNotAllowedException::class.java) { resolver.resolve("ssh://git@gitea.example.org/team-a/repo.git") }
+    fun `a username and password resolve like a token`() {
+        serve(VcsServiceType.GITEA, Provisioning(username = "u", password = "p"))
+        assertEquals("team-b", resolver.resolve("ssh://git@gitea.example.org/team-b/repo.git").group)
     }
 
     @Test
@@ -58,14 +59,14 @@ class ProvisioningTargetResolverTest {
     }
 
     @Test
-    fun `a service with groups but no credential is refused`() {
-        serve(VcsServiceType.GITEA, Provisioning(allowedGroups = setOf("team-a")))
+    fun `a provisioning block without a credential is refused`() {
+        serve(VcsServiceType.GITEA, Provisioning())
         assertThrows(TargetNotAllowedException::class.java) { resolver.resolve("ssh://git@gitea.example.org/team-a/repo.git") }
     }
 
     @Test
     fun `a username without a password is no credential`() {
-        serve(VcsServiceType.GITEA, Provisioning(username = "u", allowedGroups = setOf("team-a")))
+        serve(VcsServiceType.GITEA, Provisioning(username = "u"))
         assertThrows(TargetNotAllowedException::class.java) { resolver.resolve("ssh://git@gitea.example.org/team-a/repo.git") }
     }
 
@@ -78,7 +79,7 @@ class ProvisioningTargetResolverTest {
     @Test
     fun `an url without a group and repository is an invalid request`() {
         val manager = VcsManagerImpl(
-            VcsProperties(listOf(serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a"))))),
+            VcsProperties(listOf(serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t")))),
             null,
         )
         val resolver = ProvisioningTargetResolver(manager)

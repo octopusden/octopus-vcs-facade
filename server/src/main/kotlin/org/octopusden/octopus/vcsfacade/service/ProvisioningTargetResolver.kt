@@ -24,7 +24,7 @@ class ProvisioningTargetResolver(
 ) {
     /**
      * @throws InvalidRequestException when no configured VCS service supports [sshUrl], which then cannot be parsed either
-     * @throws TargetNotAllowedException when the service has no provisioning credential or the group is not in its allow-list
+     * @throws TargetNotAllowedException when the service has no provisioning credential
      */
     fun resolve(sshUrl: String): ProvisioningTarget {
         // `getVcsServiceForSshUrl` signals an unsupported url with `IllegalStateException`; only that call is translated.
@@ -34,8 +34,8 @@ class ProvisioningTargetResolver(
             throw InvalidRequestException("No configured VCS service supports '$sshUrl'").apply { initCause(e) }
         }
         val (group, repository) = service.parse(sshUrl)
-        if (!service.isProvisioningAllowed(group)) {
-            throw TargetNotAllowedException("Provisioning is not allowed for '$group' on VCS service '${service.id}'")
+        if (!service.hasProvisioningCredential()) {
+            throw TargetNotAllowedException("Provisioning is not allowed on VCS service '${service.id}': it has no provisioning credential")
         }
         return ProvisioningTarget(service, group, repository)
     }

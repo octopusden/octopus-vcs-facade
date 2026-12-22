@@ -72,7 +72,7 @@ abstract class RealTomcatProvisioningTest {
         `when`(authServerClient.getUserInfo("provisioner")).thenReturn(UserInfo(listOf("PROVISIONER"), emptyList()))
         `when`(authServerClient.getUserInfo("stranger")).thenReturn(UserInfo(listOf("SOMETHING_ELSE"), emptyList()))
         val service = GiteaService(
-            serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t", allowedGroups = setOf("team-a"))),
+            serviceProperties(VcsServiceType.GITEA, Provisioning(token = "t")),
             mock(GiteaClient::class.java),
         )
         if (serveService) `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)

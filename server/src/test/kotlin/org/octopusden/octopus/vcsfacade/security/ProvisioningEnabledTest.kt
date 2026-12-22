@@ -625,7 +625,7 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
      */
     private fun serveAllowedGroup(): GiteaClient {
         val client = mock(GiteaClient::class.java)
-        val provisioning = Provisioning(token = "t", allowedGroups = setOf("team-a"))
+        val provisioning = Provisioning(token = "t")
         val service = GiteaService(serviceProperties(VcsServiceType.GITEA, provisioning), client)
         `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenReturn(service)
         return client

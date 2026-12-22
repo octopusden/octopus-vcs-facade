@@ -38,7 +38,6 @@ class VcsFacadeUnitTestBitbucket :
                 provisioning = VcsProperties.Service.Provisioning(
                     username = BITBUCKET_USER,
                     password = BITBUCKET_PASSWORD,
-                    allowedGroups = setOf(GROUP),
                 ),
             ),
         )

@@ -21,7 +21,7 @@ import org.octopusden.octopus.infrastructure.bitbucket.client.exception.NotFound
 import org.octopusden.octopus.infrastructure.gitea.client.exception.NotFoundException as GiteaNotFoundException
 
 class GroupExistsTest {
-    private val provisioning = Provisioning(token = "t", allowedGroups = setOf("g"))
+    private val provisioning = Provisioning(token = "t")
 
     private val bitbucketClient = mock(BitbucketClient::class.java)
     private val bitbucket = BitbucketService(serviceProperties(VcsServiceType.BITBUCKET, provisioning), bitbucketClient)
