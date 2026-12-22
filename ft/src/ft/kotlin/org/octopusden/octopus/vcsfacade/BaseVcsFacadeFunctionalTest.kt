@@ -24,7 +24,6 @@ import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidContentEx
 import org.octopusden.octopus.vcsfacade.client.common.exception.InvalidRequestException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryConflictException
 import org.octopusden.octopus.vcsfacade.client.common.exception.RepositoryExistsException
-import org.octopusden.octopus.vcsfacade.client.common.exception.TargetNotAllowedException
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
 import java.io.ByteArrayOutputStream
@@ -152,18 +151,6 @@ abstract class BaseVcsFacadeFunctionalTest(
     }
 
     @Test
-    fun provisioningOutsideAllowListTest() {
-        val sshUrl = testService.sshUrl(FORBIDDEN_GROUP, "repository")
-        Assertions.assertThrows(TargetNotAllowedException::class.java) { provisioningClient.getGroupExistence(sshUrl) }
-        Assertions.assertThrows(TargetNotAllowedException::class.java) { provisioningClient.getRepositoryState(sshUrl) }
-        PROVISIONING_PATHS.forEach { path ->
-            val response = httpGet(path, sshUrl, ProvisioningTestAuth.withPermission())
-            Assertions.assertEquals(403, response.statusCode(), "$path: ${response.body()}")
-            Assertions.assertTrue(response.body().contains("TARGET_NOT_ALLOWED"), "$path: ${response.body()}")
-        }
-    }
-
-    @Test
     fun provisioningWithoutTokenTest() {
         PROVISIONING_PATHS.forEach { path ->
             val response = httpGet(path, testService.sshUrl(GROUP, REPOSITORY), null)
@@ -257,11 +244,28 @@ abstract class BaseVcsFacadeFunctionalTest(
     }
 
     @Test
-    fun createOutsideAllowListTest() {
-        val sshUrl = testService.sshUrl(FORBIDDEN_GROUP, "repository")
-        Assertions.assertThrows(TargetNotAllowedException::class.java) { provisioningClient.createRepository(sshUrl, "m-1", "main") }
-        // The allow-list answers before the request is looked at.
-        assertRejected(httpCreate(sshUrl, ProvisioningTestAuth.withPermission(), mapOf("marker" to " bad")), 403, "TARGET_NOT_ALLOWED")
+    fun createInAnotherGroupTest() {
+        // Any existing group is accepted. The test client makes the organisation or project when it imports a repository into it.
+        val group = "othergroup"
+        testClient.importRepository(
+            testService.sshUrl(group, "seed"),
+            File.createTempFile("BaseVcsFacadeFunctionalTest-", "-$group-seed").apply {
+                outputStream().use {
+                    BaseVcsFacadeTest::class.java.classLoader
+                        .getResourceAsStream("$GROUP-$REPOSITORY.zip")!!
+                        .copyTo(it)
+                }
+            },
+        )
+        val name = "create-in-another-group"
+        val sshUrl = testService.sshUrl(group, name)
+        val marker = "marker-$name"
+        Assertions.assertTrue(provisioningClient.getGroupExistence(sshUrl).exists)
+        Assertions.assertEquals(RepositoryStatus.MISSING, provisioningClient.getRepositoryState(sshUrl).status)
+        val result = provisioningClient.createRepository(sshUrl, marker, DEVELOP)
+        Assertions.assertTrue(result.created)
+        Assertions.assertEquals(expectedState(marker, DEVELOP, false), result.state)
+        awaitState(sshUrl) { it.status == RepositoryStatus.PRESENT }
     }
 
     @Test
@@ -606,9 +610,8 @@ abstract class BaseVcsFacadeFunctionalTest(
     // </editor-fold>
 
     companion object {
-        // Both must be in, and the second out of, `vcs-facade.vcs.services[].provisioning.allowed-groups` of the ft config.
+        // A group that does not exist on the VCS.
         const val ABSENT_GROUP = "absentgroup"
-        const val FORBIDDEN_GROUP = "forbidden"
 
         private const val BOUNDARY = "ft-boundary"
         private const val REGULAR = 0x81A4 // 0100644

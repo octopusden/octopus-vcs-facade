@@ -10,10 +10,5 @@ vcs-facade:
         provisioning:
           username: admin
           password: admin
-          # `test` holds the repositories of the tests, `absentgroup` is allowed but does not exist;
-          # any other group is refused.
-          allowed-groups:
-            - test
-            - absentgroup
   opensearch:
     enabled: false
