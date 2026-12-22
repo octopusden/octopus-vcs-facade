@@ -40,18 +40,24 @@ map to the `CREATE_REPOSITORIES` permission through `octopus-security.roles`.
   `CREATE_REPOSITORIES`
 - **THEN** the answer is `403` and nothing is read from or written to the VCS
 
-### Requirement: Provisioning acts only on allowed targets
+### Requirement: Provisioning acts only on VCS services with a provisioning credential
 
-For each VCS, the service SHALL accept a provisioning request only when the VCS has a
-provisioning credential and the SSH URL's project or organisation is in that VCS's
-`provisioning.allowed-groups`. Otherwise it SHALL answer `403 TARGET_NOT_ALLOWED` without
-contacting the VCS. Writes SHALL use the provisioning credential only.
+For each VCS, the service SHALL accept a provisioning request only when the VCS service has a
+provisioning credential. Otherwise it SHALL answer `403 TARGET_NOT_ALLOWED` without contacting
+the VCS. Any project or organisation of such a service is accepted. Writes SHALL use the
+provisioning credential only.
 
-#### Scenario: Project not in the allow-list
+#### Scenario: VCS service without a provisioning credential
 
-- **WHEN** an authorised caller asks to create `ssh://…/other/new-repo.git` and `other` is not
-  allowed
+- **WHEN** an authorised caller asks to create `ssh://…/team/new-repo.git` on a VCS service that
+  has no provisioning credential
 - **THEN** the answer is `403 TARGET_NOT_ALLOWED` and no repository is created
+
+#### Scenario: Any group of a VCS service with a credential
+
+- **WHEN** an authorised caller asks to create `ssh://…/other/new-repo.git`, `other` exists, and
+  the VCS service has a provisioning credential
+- **THEN** the request is accepted and the create proceeds
 
 ### Requirement: Group check
 

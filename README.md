@@ -36,8 +36,10 @@ the repository and pushes the content. Off by default: nothing below exists, and
 With provisioning enabled the service validates bearer tokens against an auth server and **must reach it at startup**
 (it reads the OpenID configuration then, and fails to start otherwise). Callers need the `CREATE_REPOSITORIES`
 permission, which is mapped from the roles of the user via `octopus-security.roles`. Each VCS service gets a
-`provisioning` block: a credential (`token`, or `username` and `password`) and `allowed-groups`, the Bitbucket project
-keys or Gitea organisations provisioning may touch (compared case-insensitively; empty means nothing is allowed).
+`provisioning` block: a credential (`token`, or `username` and `password`). A VCS service without one is not
+provisioned: every call for it answers `403 TARGET_NOT_ALLOWED`. There is no list of allowed projects or organisations;
+what the credential may reach is decided by its rights on the VCS. A leftover `allowed-groups` key in the block is
+ignored.
 
 ```yaml
 vcs-facade:
@@ -54,8 +56,6 @@ vcs-facade:
         # ... the usual settings of the service
         provisioning:
           token: ${PROVISIONING_TOKEN}   # or username and password
-          allowed-groups:
-            - PROJ
 auth-server:
   url: https://auth.example.com
   realm: my-realm
@@ -90,8 +90,8 @@ All take the repository SSH URL as the `sshUrl` query parameter and a bearer tok
 A missing group or repository is a normal `200` answer of the reads.
 
 The create runs these checks in order and stops at the first failure:
-permission (`401`/`403`), allow-list (`403`), request (`400`), content (`400`/`413`), then the create (`201`/`200`,
-`409`, `502`). The permission and the allow-list are settled before the upload is read, so an oversized upload from a
+permission (`401`/`403`), target (`403`), request (`400`), content (`400`/`413`), then the create (`201`/`200`,
+`409`, `502`). The permission and the target are settled before the upload is read, so an oversized upload from a
 caller who may not use the endpoint answers `403`, not `413`.
 
 The request rules: the `marker` is not blank, is a single line of printable characters (no control or line-separator
@@ -113,7 +113,7 @@ Errors:
 | 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker`, a missing or invalid `branch`, or a project or organisation that does not exist. |
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
-| 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS has no provisioning credential or the group is not allowed. |
+| 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS service has no provisioning credential. |
 | 409    | `REPOSITORY_EXISTS`: the repository exists with another description; `REPOSITORY_CONFLICT`: it carries the marker but holds other content or another default branch. The body carries `repositoryState`; its `rootCommitMarker` is `null` when the root commit has no trailer or the root is unknown, and with `REPOSITORY_EXISTS` also when the default branch history is longer than the 100-page cap. |
 | 413    | `INVALID_CONTENT`: the upload is larger than `max-content-size`.                                                            |
 | 415    | `OTHER`: the create got a body that is not `multipart/form-data`, or no `Content-Type`. Permission is still checked first.   |
@@ -261,14 +261,13 @@ the repository stayed empty):
 | `vcs-facade.provisioning.commit-author.name` / `.email`                        | service config                                   | Required when enabled, or the service does not start.                                                                                   |
 | `vcs-facade.provisioning.max-content-size`                                     | service config                                   | Optional, default `50MB`.                                                                                                               |
 | `vcs-facade.vcs.services[].provisioning.token`, or `.username` and `.password` | secret store (vault), referenced from the config | Per VCS service. Without it every call for that service answers `403 TARGET_NOT_ALLOWED`.                                               |
-| `vcs-facade.vcs.services[].provisioning.allowed-groups`                        | service config                                   | Bitbucket project keys or Gitea organisations, case-insensitive. Empty allows nothing.                                                  |
 | `auth-server.url`, `auth-server.realm`                                         | service config                                   | Reached at startup.                                                                                                                     |
 | `octopus-security.roles.<ROLE>: [CREATE_REPOSITORIES]`                         | service config                                   | Which callers may provision.                                                                                                            |
 | Permissions of the provisioning credential                                     | VCS administration                               | See "Credential permissions" below.                                                                                                     |
 | Network                                                                        | infrastructure                                   | vcs-facade reaches the provider's base URL (Bitbucket base URL, Gitea `ROOT_URL`): the push goes to the clone URL the provider reports, which must have the scheme, host and port of the service's `http-url`, else the create answers `500`. |
 | Temporary disk                                                                 | infrastructure                                   | The upload (up to `max-content-size`) in `temp-dir`, and the commit being built (up to 10 × `max-content-size`) in `java.io.tmpdir`, per running create; both removed afterwards. |
 
-Credential permissions, per allowed project or organisation (from the Bitbucket Data Center and Gitea docs; the points
+Credential permissions, per project or organisation (from the Bitbucket Data Center and Gitea docs; the points
 marked "to verify" are not stated there and are not exercised by the functional tests, which use a username and
 password):
 
