@@ -597,6 +597,28 @@ class ProvisioningEnabledTest : ExistingEndpointsTest() {
     }
 
     @Test
+    fun `a malformed group answers 400 INVALID_REQUEST on both reads and the create and calls no VCS`() {
+        val client = serveWithCredential()
+        listOf(
+            "ssh://git@gitea.example.org/../user/repo.git",
+            "ssh://git@gitea.example.org/%2e%2e/repo.git",
+            "ssh://git@gitea.example.org/~jdoe/repo.git",
+        ).forEach { sshUrl ->
+            provisioningPaths.forEach { path ->
+                call(path, provisioner, sshUrl)
+                    .andExpect(status().isBadRequest)
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+            }
+            create(provisioner, sshUrl)
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+        }
+        verifyNoInteractions(client)
+        verifyNoInteractions(noCredentialClient)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
     fun `an sshUrl no VCS supports answers 400 INVALID_REQUEST on both reads`() {
         `when`(vcsManager.getVcsServiceForSshUrl(anyString())).thenThrow(IllegalStateException("There is no configured VCS service"))
         provisioningPaths.forEach { path ->

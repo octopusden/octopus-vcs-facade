@@ -267,7 +267,16 @@ executable bits survive. Symlinks inside the root are kept as symlinks (`120000`
   `username` and `password`) used only for creating and pushing.
 - A VCS service with no provisioning credential → `403 TARGET_NOT_ALLOWED`, on all three
   endpoints: provisioning is not configured there. Any project or organisation of a service with
-  a credential is accepted.
+  a credential is accepted, as long as its name is plain.
+- **The group's shape is checked instead.** The SSH URL parser takes everything between the host
+  and the repository name as the group, and the provider clients put it into their URLs as it is,
+  so `ssh://git@host/../user/repo.git` would reach `/api/v1/orgs/../user/repos` with the
+  provisioning credential. The resolver therefore requires the lowercased group to match
+  `[a-z0-9][a-z0-9._-]*` before the credential check, and answers `400 INVALID_REQUEST` otherwise.
+  One pattern covers both providers: it refuses several segments, `.` and `..`, percent escapes and
+  Bitbucket personal projects (`~user`). Only provisioning does this; the parser and the existing
+  endpoints are unchanged. The rights of the provisioning account are now the main limit on what
+  provisioning can reach, so it gets only the rights it needs, not system admin.
 - **No allow-list, for now.** An earlier version listed the projects and organisations
   provisioning may touch (`allowed-groups`). It is removed: provisioning has to reach almost every
   project on the Bitbucket, so a list would mean hundreds of keys that go stale whenever a project
@@ -290,6 +299,7 @@ decodes an unknown code as it does today; `UnknownJsonFieldToleranceTest` covers
 | Zip check failed | 400 | `INVALID_CONTENT` |
 | Upload over the limit | 413 | `INVALID_CONTENT` |
 | VCS service without a provisioning credential | 403 | `TARGET_NOT_ALLOWED` |
+| Project or organisation not a plain key or name | 400 | `INVALID_REQUEST` |
 | Project or organisation missing on create | 400 | `INVALID_REQUEST` |
 | Push target lookup failed, clone URL does not match `http-url`, provider create call failed | 500 | `OTHER` |
 | Not ours | 409 | `REPOSITORY_EXISTS` |

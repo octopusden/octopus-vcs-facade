@@ -172,4 +172,8 @@ The change is archived after the third pull request is merged.
 - [x] 18.2 Tests: any group passes with a credential; no credential, also for large uploads,
       still answers `403` before the multipart is parsed; one functional test creates in a
       second group.
-- [x] 18.3 README, design and spec follow.
+- [x] 18.3 The resolver requires the group to match `[a-z0-9][a-z0-9._-]*` before the credential
+      check, else `400 INVALID_REQUEST` (several segments, `.`/`..`, percent escapes, Bitbucket
+      personal projects). Tests: resolver cases, one HTTP test on both reads and the create.
+- [x] 18.4 README, design and spec follow, including the advice to give the provisioning
+      account only the rights it needs.

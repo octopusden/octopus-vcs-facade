@@ -38,8 +38,8 @@ With provisioning enabled the service validates bearer tokens against an auth se
 permission, which is mapped from the roles of the user via `octopus-security.roles`. Each VCS service gets a
 `provisioning` block: a credential (`token`, or `username` and `password`). A VCS service without one is not
 provisioned: every call for it answers `403 TARGET_NOT_ALLOWED`. There is no list of allowed projects or organisations;
-what the credential may reach is decided by its rights on the VCS. A leftover `allowed-groups` key in the block is
-ignored.
+what the credential may reach is decided by its rights on the VCS, so give the account only the rights it needs.
+A leftover `allowed-groups` key in the block is ignored.
 
 ```yaml
 vcs-facade:
@@ -90,7 +90,7 @@ All take the repository SSH URL as the `sshUrl` query parameter and a bearer tok
 A missing group or repository is a normal `200` answer of the reads.
 
 The create runs these checks in order and stops at the first failure:
-permission (`401`/`403`), target (`403`), request (`400`), content (`400`/`413`), then the create (`201`/`200`,
+permission (`401`/`403`), target (`400` for a malformed project or organisation, `403` for a service without a credential), request (`400`), content (`400`/`413`), then the create (`201`/`200`,
 `409`, `502`). The permission and the target are settled before the upload is read, so an oversized upload from a
 caller who may not use the endpoint answers `403`, not `413`.
 
@@ -110,7 +110,7 @@ Errors:
 
 | Status | Cause                                                                                                                       |
 |--------|-----------------------------------------------------------------------------------------------------------------------------|
-| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, or no configured VCS service supports the SSH URL; for the create also a bad `marker`, a missing or invalid `branch`, or a project or organisation that does not exist. |
+| 400    | `INVALID_REQUEST`: the `sshUrl` is missing, no configured VCS service supports the SSH URL, or its project or organisation is not a plain key or name (it must match `[a-z0-9][a-z0-9._-]*` after lowercasing: no several path segments, `.` or `..`, percent escapes, or Bitbucket personal projects such as `~user`); for the create also a bad `marker`, a missing or invalid `branch`, or a project or organisation that does not exist. |
 | 400    | `INVALID_CONTENT`: the zip of the create breaks a content rule.                                                             |
 | 401    | `UNAUTHORIZED`: no token, or the token is rejected. A configuration problem, do not retry.                                  |
 | 403    | `FORBIDDEN`: the token lacks `CREATE_REPOSITORIES`; or `TARGET_NOT_ALLOWED`: the VCS service has no provisioning credential. |
@@ -266,6 +266,10 @@ the repository stayed empty):
 | Permissions of the provisioning credential                                     | VCS administration                               | See "Credential permissions" below.                                                                                                     |
 | Network                                                                        | infrastructure                                   | vcs-facade reaches the provider's base URL (Bitbucket base URL, Gitea `ROOT_URL`): the push goes to the clone URL the provider reports, which must have the scheme, host and port of the service's `http-url`, else the create answers `500`. |
 | Temporary disk                                                                 | infrastructure                                   | The upload (up to `max-content-size`) in `temp-dir`, and the commit being built (up to 10 × `max-content-size`) in `java.io.tmpdir`, per running create; both removed afterwards. |
+
+The rights of the provisioning account are now the main limit on which projects and organisations provisioning can
+reach. Give it only the rights below on the projects or organisations that need provisioning, not system or global
+admin.
 
 Credential permissions, per project or organisation (from the Bitbucket Data Center and Gitea docs; the points
 marked "to verify" are not stated there and are not exercised by the functional tests, which use a username and
